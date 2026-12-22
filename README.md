@@ -1,5 +1,7 @@
 # MacBoard
 
+<img src="images/icon.png" alt="MacBoard icon" width="128">
+
 Play your MacBook trackpad as a velocity-sensitive MIDI keyboard in GarageBand.
 
 ![A finger taps the trackpad, MacBoard sends a MIDI note, GarageBand plays it](images/how-it-works.svg)

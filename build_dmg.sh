@@ -32,6 +32,15 @@ else
 fi
 lipo -create "${BINARIES[@]}" -output "$APP/Contents/MacOS/MacBoard"
 
+# Turn images/icon.png into the app icon.
+mkdir -p "$APP/Contents/Resources" "$WORK/icon.iconset"
+for SIZE in 16 32 128 256 512; do
+  sips -z $SIZE $SIZE images/icon.png --out "$WORK/icon.iconset/icon_${SIZE}x${SIZE}.png" >/dev/null
+  DOUBLE=$((SIZE * 2))
+  sips -z $DOUBLE $DOUBLE images/icon.png --out "$WORK/icon.iconset/icon_${SIZE}x${SIZE}@2x.png" >/dev/null
+done
+iconutil -c icns "$WORK/icon.iconset" -o "$APP/Contents/Resources/MacBoard.icns"
+
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -40,6 +49,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>MacBoard</string>
   <key>CFBundleIdentifier</key><string>com.praveenramr.macboard</string>
   <key>CFBundleName</key><string>MacBoard</string>
+  <key>CFBundleIconFile</key><string>MacBoard</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>

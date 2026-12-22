@@ -48,6 +48,8 @@ On a work or university Mac, the administrator may block this.
 
 ### Option B: build it yourself
 
+The script always builds for the Mac you run it on. It adds the other chip type (Apple silicon or Intel) only if your developer tools can.
+
 1. Open Terminal and run `xcode-select --install` (skip if already installed).
 2. Download this repository (**Code → Download ZIP**) and unzip it.
 3. In Terminal, type `cd ` (with a space), drag the unzipped folder into the window and press Return.

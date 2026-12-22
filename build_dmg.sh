@@ -10,11 +10,27 @@ trap 'rm -rf "$WORK"' EXIT
 APP="$WORK/dmg/MacBoard.app"
 mkdir -p "$APP/Contents/MacOS"
 
-echo "Compiling for Apple silicon and Intel..."
-for ARCH in arm64 x86_64; do
-  swiftc -O -target "$ARCH-apple-macos11.0" MacBoard.swift -o "$WORK/bin-$ARCH"
-done
-lipo -create "$WORK/bin-arm64" "$WORK/bin-x86_64" -output "$APP/Contents/MacOS/MacBoard"
+compile() {
+  swiftc -O -target "$1-apple-macos11.0" MacBoard.swift -o "$WORK/bin-$1"
+}
+
+NATIVE="$(uname -m)"                      # arm64 (Apple silicon) or x86_64 (Intel)
+if [ "$NATIVE" = "arm64" ]; then OTHER="x86_64"; else OTHER="arm64"; fi
+
+echo "Compiling for this Mac ($NATIVE)..."
+compile "$NATIVE"
+BINARIES=("$WORK/bin-$NATIVE")
+
+# The other architecture is optional: Command Line Tools alone may not be able to build it.
+echo "Compiling for $OTHER..."
+if compile "$OTHER" 2> "$WORK/other.log"; then
+  BINARIES+=("$WORK/bin-$OTHER")
+  BUILT="$NATIVE and $OTHER"
+else
+  echo "Skipped $OTHER: these developer tools cannot build it."
+  BUILT="$NATIVE only"
+fi
+lipo -create "${BINARIES[@]}" -output "$APP/Contents/MacOS/MacBoard"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -39,4 +55,4 @@ codesign --force --sign - "$APP"
 
 ln -s /Applications "$WORK/dmg/Applications"
 hdiutil create -volname MacBoard -srcfolder "$WORK/dmg" -ov -format UDZO MacBoard.dmg
-echo "Done: $(pwd)/MacBoard.dmg"
+echo "Done: $(pwd)/MacBoard.dmg (built for $BUILT)"

@@ -1,0 +1,639 @@
+// MacBoard v4: play the MacBook trackpad as a velocity-sensitive MIDI keyboard.
+// Build:  swiftc MacBoard.swift -o MacBoard
+// Run:    ./MacBoard
+// Keys:   Z / X = octave, K = calibrate, V = velocity curve, S = scale, R = scale root,
+//         Space (hold) = sustain, M = press-to-modulate, Esc = quit
+//         L = layout, G = follow GarageBand key, D = save GarageBand debug dump
+//         E = edit custom layout (N = new zone, Delete = remove, Up/Down = change note)
+
+import AppKit
+import CoreMIDI
+import ApplicationServices
+
+// MARK: - MIDI output
+
+final class MIDIOut {
+    private var client = MIDIClientRef()
+    private var source = MIDIEndpointRef()
+
+    init() {
+        var status = MIDIClientCreate("MacBoard" as CFString, nil, nil, &client)
+        if status == noErr {
+            status = MIDISourceCreateWithProtocol(client, "MacBoard" as CFString, ._1_0, &source)
+        }
+        if status != noErr { print("Could not create the MIDI port, error \(status)") }
+    }
+
+    private func send(_ status: UInt8, _ d1: UInt8, _ d2: UInt8) {
+        var word: UInt32 = 0x2000_0000 | UInt32(status) << 16 | UInt32(d1) << 8 | UInt32(d2)
+        var list = MIDIEventList()
+        withUnsafeMutablePointer(to: &list) { ptr in
+            let packet = MIDIEventListInit(ptr, ._1_0)
+            _ = MIDIEventListAdd(ptr, MemoryLayout<MIDIEventList>.size, packet, 0, 1, &word)
+            MIDIReceivedEventList(source, ptr)
+        }
+    }
+
+    func noteOn(_ n: Int, _ velocity: Int) { send(0x90, UInt8(n), UInt8(velocity)) }
+    func noteOff(_ n: Int) { send(0x80, UInt8(n), 0) }
+    func modWheel(_ v: Int) { send(0xB0, 1, UInt8(v)) }
+    func sustain(_ on: Bool) { send(0xB0, 64, on ? 127 : 0) }
+    func bend(_ v: Int) { send(0xE0, UInt8(v & 0x7F), UInt8(v >> 7)) }   // 8192 = centre
+}
+
+// MARK: - Raw trackpad data (Apple's private MultitouchSupport framework)
+
+struct Contact {
+    let id: Int32
+    let position: CGPoint     // 0...1, origin bottom-left
+    let size: Double          // grows with how much of the fingertip is flattened
+    let majorAxis: Double     // long side of the contact ellipse; large for a palm
+}
+
+var onFrame: (([Contact]) -> Void)?
+
+typealias FrameCallback = @convention(c) (UnsafeMutableRawPointer?, UnsafeMutableRawPointer?, Int32, Double, Int32) -> Int32
+
+let frameCallback: FrameCallback = { _, data, count, _, _ in
+    var contacts: [Contact] = []
+    if let data = data {
+        for i in 0..<Int(count) {
+            let touch = data + i * 96                       // size of one touch record
+            let state = touch.load(fromByteOffset: 20, as: Int32.self)
+            guard state == 4 || state == 5 else { continue }   // finger is on the glass
+            contacts.append(Contact(
+                id: touch.load(fromByteOffset: 16, as: Int32.self),
+                position: CGPoint(x: CGFloat(touch.load(fromByteOffset: 32, as: Float.self)),
+                                  y: CGFloat(touch.load(fromByteOffset: 36, as: Float.self))),
+                size: Double(touch.load(fromByteOffset: 48, as: Float.self)),
+                majorAxis: Double(touch.load(fromByteOffset: 60, as: Float.self))))
+        }
+    }
+    DispatchQueue.main.async { onFrame?(contacts) }
+    return 0
+}
+
+func startTrackpad() -> Bool {
+    let path = "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport"
+    guard let lib = dlopen(path, RTLD_NOW),
+          let createSym = dlsym(lib, "MTDeviceCreateDefault"),
+          let registerSym = dlsym(lib, "MTRegisterContactFrameCallback"),
+          let startSym = dlsym(lib, "MTDeviceStart") else { return false }
+
+    typealias Create = @convention(c) () -> UnsafeMutableRawPointer?
+    typealias Register = @convention(c) (UnsafeMutableRawPointer, FrameCallback) -> Void
+    typealias Start = @convention(c) (UnsafeMutableRawPointer, Int32) -> Void
+
+    guard let device = unsafeBitCast(createSym, to: Create.self)() else { return false }
+    unsafeBitCast(registerSym, to: Register.self)(device, frameCallback)
+    unsafeBitCast(startSym, to: Start.self)(device, 0)
+    return true
+}
+
+// MARK: - Layouts: every layout is a list of zones; later zones sit on top
+
+struct Zone: Codable {
+    var x, y, w, h: Double      // 0...1, origin bottom-left
+    var semitone: Int           // relative to the base note
+    var chord: [Int] = []       // extra notes above semitone (chord pads)
+    var dark = false
+    var rect: CGRect { CGRect(x: x, y: y, width: w, height: h) }
+}
+
+let layoutNames = ["one row", "two rows", "chord pads", "custom"]
+
+// One piano octave (C to C) filling the given vertical strip.
+func pianoRow(y: Double, height: Double, offset: Int) -> [Zone] {
+    let white = 1.0 / 8.0, black = white * 0.6
+    var zones = [0, 2, 4, 5, 7, 9, 11, 12].enumerated().map { i, s in
+        Zone(x: Double(i) * white, y: y, w: white, h: height, semitone: s + offset)
+    }
+    for (boundary, s) in [(1, 1), (2, 3), (4, 6), (5, 8), (6, 10)] {
+        zones.append(Zone(x: Double(boundary) * white - black / 2, y: y + height * 0.45,
+                          w: black, h: height * 0.55, semitone: s + offset, dark: true))
+    }
+    return zones
+}
+
+// The seven triads of the key, plus the first one an octave up.
+func chordPads(root: Int, minor: Bool) -> [Zone] {
+    let steps = minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11]
+    func degree(_ i: Int) -> Int { return steps[i % 7] + 12 * (i / 7) }
+    return (0..<8).map { i in
+        let low = degree(i)
+        return Zone(x: Double(i % 4) * 0.25, y: i < 4 ? 0.5 : 0.0, w: 0.25, h: 0.5,
+                    semitone: root + low, chord: [degree(i + 2) - low, degree(i + 4) - low])
+    }
+}
+
+// MARK: - Read the project key from GarageBand's window (macOS Accessibility)
+
+enum GarageBand {
+    static func strings() -> [String]? {
+        guard let app = NSRunningApplication
+            .runningApplications(withBundleIdentifier: "com.apple.garageband10").first else { return nil }
+        var found: [String] = []
+        var visited = 0
+
+        func value(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
+            var out: CFTypeRef?
+            return AXUIElementCopyAttributeValue(e, name as CFString, &out) == .success ? out : nil
+        }
+        func walk(_ e: AXUIElement, _ depth: Int) {
+            visited += 1
+            if visited > 4000 || depth > 12 { return }
+            let role = value(e, "AXRole") as? String ?? ""
+            if role == "AXMenu" || role == "AXMenuBar" { return }   // menus list every key
+            for name in ["AXValue", "AXTitle", "AXDescription"] {
+                if let s = value(e, name) as? String, !s.isEmpty { found.append("\(role) \(name)\t\(s)") }
+            }
+            for child in value(e, "AXChildren") as? [AXUIElement] ?? [] { walk(child, depth + 1) }
+        }
+
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        for window in value(element, "AXWindows") as? [AXUIElement] ?? [] { walk(window, 0) }
+        return found
+    }
+
+    // Accepts text such as "Cmaj", "F# min" or "B\u{266D} major".
+    static func parseKey(_ text: String) -> (root: Int, minor: Bool)? {
+        var t = Substring(text.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: "\u{266F}", with: "#")
+            .replacingOccurrences(of: "\u{266D}", with: "b"))
+        let naturals: [Character: Int] = ["C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11]
+        guard let first = t.first, var root = naturals[first] else { return nil }
+        t = t.dropFirst()
+        if t.first == "#" { root += 1; t = t.dropFirst() }
+        else if t.first == "b" { root -= 1; t = t.dropFirst() }
+        switch t.trimmingCharacters(in: .whitespaces).lowercased() {
+        case "maj", "major": return ((root + 12) % 12, false)
+        case "min", "minor": return ((root + 12) % 12, true)
+        default: return nil
+        }
+    }
+
+    static func currentKey() -> (root: Int, minor: Bool)? {
+        for line in strings() ?? [] {
+            if let text = line.split(separator: "\t").last, let key = parseKey(String(text)) { return key }
+        }
+        return nil
+    }
+}
+
+// MARK: - Velocity curves and scale lock
+
+let curves: [(name: String, exponent: Double)] =
+    [("soft", 0.6), ("linear", 1.0), ("hard", 1.7)]     // "soft" reaches high velocity easily
+
+let scales: [(name: String, steps: Set<Int>)] = [
+    ("off", Set(0...11)),
+    ("major", [0, 2, 4, 5, 7, 9, 11]),
+    ("minor", [0, 2, 3, 5, 7, 8, 10]),
+    ("major pentatonic", [0, 2, 4, 7, 9]),
+    ("minor pentatonic", [0, 3, 5, 7, 10])
+]
+let noteNames = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+// Nearest note that belongs to the scale (ties go downwards).
+func snap(_ s: Int, scale: Int, root: Int) -> Int {
+    for d in [0, -1, 1, -2, 2] where scales[scale].steps.contains((s + d - root + 24) % 12) {
+        return s + d
+    }
+    return s
+}
+
+// MARK: - View: turns contacts into notes and draws the keys
+
+final class KeyboardView: NSView {
+    struct Finger {
+        var position: CGPoint
+        var peak: Double
+        var frames = 1
+        var start = ProcessInfo.processInfo.systemUptime
+        var rejected = false          // palm, or a touch outside every zone
+        var zone: Int? = nil          // for highlighting
+        var notes: [Int] = []         // empty until the tap strength has been measured
+        var startX: CGFloat = 0
+    }
+
+    let midi = MIDIOut()
+    var fingers: [Int32: Finger] = [:]
+    var baseNote = 60
+    var modulationOn = false
+    var lastHit = ""
+    var curve = 1
+    var scale = 0
+    var root = 0
+    var sustaining = false
+    var layoutIndex = 0
+    var followGarageBand = false
+    var syncTimer: Timer?
+    var syncNote = ""
+    var reading = false
+
+    // Custom layout editing
+    var custom: [Zone] = (UserDefaults.standard.data(forKey: "custom")
+        .flatMap { try? JSONDecoder().decode([Zone].self, from: $0) }) ?? []
+    var editing = false
+    var selected: Int? = nil
+    var drag: (finger: Int32, offset: CGPoint, resize: Bool)? = nil
+    var lastTouch = CGPoint(x: 0.5, y: 0.5)
+
+    var zones: [Zone] {
+        switch layoutIndex {
+        case 1: return pianoRow(y: 0, height: 0.5, offset: 0) + pianoRow(y: 0.5, height: 0.5, offset: 12)
+        case 2: return chordPads(root: root, minor: scales[scale].name.hasPrefix("minor"))
+        case 3: return custom
+        default: return pianoRow(y: 0, height: 1, offset: 0)
+        }
+    }
+
+    // What a zone plays right now, after scale lock.
+    func notes(for z: Zone) -> [Int] {
+        if !z.chord.isEmpty { return [baseNote + z.semitone] + z.chord.map { baseNote + z.semitone + $0 } }
+        return [baseNote + snap(z.semitone, scale: scale, root: root)]
+    }
+    private var cursorLocked = false
+
+    // Tap-strength calibration
+    var softSize = UserDefaults.standard.object(forKey: "soft2") as? Double ?? 0.25
+    var hardSize = UserDefaults.standard.object(forKey: "hard2") as? Double ?? 1.0
+    var softSamples: [Double] = []
+    var hardSamples: [Double] = []
+    var calibrating = false
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        pressureConfiguration = NSPressureConfiguration(pressureBehavior: .primaryGeneric)
+    }
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func lockCursor() {
+        guard !cursorLocked, let window = window, let screen = NSScreen.screens.first else { return }
+        let centre = CGPoint(x: window.frame.midX, y: screen.frame.height - window.frame.midY)
+        CGWarpMouseCursorPosition(centre)
+        CGAssociateMouseAndMouseCursorPosition(0)
+        NSCursor.hide()
+        cursorLocked = true
+    }
+
+    func unlockCursor() {
+        guard cursorLocked else { return }
+        CGAssociateMouseAndMouseCursorPosition(1)
+        NSCursor.unhide()
+        cursorLocked = false
+    }
+
+    func handle(_ contacts: [Contact]) {
+        // The raw data arrives even when another app is in front, so ignore it then.
+        guard NSApp.isActive else { return }
+
+        if editing { edit(contacts); return }
+
+        for c in contacts {
+            var f = fingers[c.id] ?? Finger(position: c.position, peak: c.size, frames: 0)
+            f.position = c.position
+            f.frames += 1
+
+            if !f.rejected && isPalm(c) {
+                f.rejected = true
+                let playing = f.notes
+                f.notes = []
+                stop(playing, ignoring: c.id)
+            }
+            if !f.rejected {
+                if f.notes.isEmpty {
+                    f.peak = max(f.peak, c.size)
+                    // Two frames to measure the tap; very faint touches are ignored.
+                    if f.frames >= 2 && !isFaint(f.peak) { play(&f) }
+                } else if f.notes.count == 1 && fingers.values.filter({ !$0.rejected }).count == 1 {
+                    let steps = max(-1, min(1, (f.position.x - f.startX) * 8))
+                    midi.bend(max(0, min(16383, 8192 + Int(steps * 8191))))
+                }
+            }
+            fingers[c.id] = f
+        }
+
+        let present = Set(contacts.map { $0.id })
+        for id in Array(fingers.keys) where !present.contains(id) { lift(id) }
+        needsDisplay = true
+    }
+
+    // In edit mode a finger drags a zone; grabbing near its top-right corner resizes it.
+    private func edit(_ contacts: [Contact]) {
+        if let d = drag, !contacts.contains(where: { $0.id == d.finger }) { drag = nil; saveCustom() }
+        guard let c = contacts.first(where: { $0.id == drag?.finger }) ?? (drag == nil ? contacts.first : nil)
+        else { needsDisplay = true; return }
+        let px = Double(c.position.x), py = Double(c.position.y)
+        lastTouch = c.position
+
+        if let d = drag, let i = selected, custom.indices.contains(i) {
+            if d.resize {
+                custom[i].w = max(0.05, min(1 - custom[i].x, px - custom[i].x))
+                custom[i].h = max(0.1, min(1 - custom[i].y, py - custom[i].y))
+            } else {
+                custom[i].x = max(0, min(1 - custom[i].w, px - Double(d.offset.x)))
+                custom[i].y = max(0, min(1 - custom[i].h, py - Double(d.offset.y)))
+            }
+        } else if let i = custom.lastIndex(where: { $0.rect.contains(c.position) }) {
+            selected = i
+            let z = custom[i]
+            let corner = px > z.x + z.w - min(0.04, z.w / 3) && py > z.y + z.h - min(0.08, z.h / 3)
+            drag = (c.id, CGPoint(x: px - z.x, y: py - z.y), corner)
+        }
+        needsDisplay = true
+    }
+
+    func saveCustom() {
+        if let data = try? JSONEncoder().encode(custom) { UserDefaults.standard.set(data, forKey: "custom") }
+    }
+
+    private func isPalm(_ c: Contact) -> Bool {
+        return c.majorAxis > 20 || c.size > max(2.5, hardSize * 2)
+    }
+
+    private func isFaint(_ size: Double) -> Bool {
+        return !calibrating && size < softSize * 0.4
+    }
+
+    private func play(_ f: inout Finger) {
+        let all = zones
+        guard let i = all.lastIndex(where: { $0.rect.contains(f.position) }) else { f.rejected = true; return }
+        let t = max(0, min(1, (f.peak - softSize) / (hardSize - softSize)))
+        let velocity = 25 + Int(pow(t, curves[curve].exponent) * 102)
+        let playing = notes(for: all[i]).filter { $0 >= 0 && $0 <= 127 }
+        midi.bend(8192)
+        for n in playing { midi.noteOn(n, velocity) }
+        f.zone = i
+        f.notes = playing
+        f.startX = f.position.x
+        let delay = (ProcessInfo.processInfo.systemUptime - f.start) * 1000
+        lastHit = String(format: "velocity %d   size %.2f   delay %.0f ms", velocity, f.peak, delay)
+        if calibrating { record(f.peak) }
+    }
+
+    // Release notes that no other finger is still holding.
+    private func stop(_ released: [Int], ignoring id: Int32? = nil) {
+        for n in released where !fingers.contains(where: { $0.key != id && $0.value.notes.contains(n) }) {
+            midi.noteOff(n)
+        }
+    }
+
+    private func lift(_ id: Int32) {
+        guard var f = fingers.removeValue(forKey: id) else { return }
+        defer {
+            if fingers.isEmpty { midi.bend(8192); midi.modWheel(0) }
+        }
+        if f.rejected { return }
+        let veryShortTap = f.notes.isEmpty
+        if veryShortTap {
+            if isFaint(f.peak) { return }
+            play(&f)
+        }
+        let released = f.notes
+        if veryShortTap {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { self.stop(released) }
+        } else {
+            stop(released)
+        }
+    }
+
+    // MARK: GarageBand key sync
+
+    func toggleFollow() {
+        followGarageBand.toggle()
+        syncTimer?.invalidate()
+        syncNote = ""
+        guard followGarageBand else { return }
+        let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        if !AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary) {
+            syncNote = "Allow MacBoard in Accessibility settings, then reopen"
+        }
+        syncTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in self?.sync() }
+        sync()
+    }
+
+    func sync() {
+        guard followGarageBand, !reading, AXIsProcessTrusted() else { return }
+        reading = true
+        DispatchQueue.global(qos: .utility).async {
+            let key = GarageBand.currentKey()
+            DispatchQueue.main.async {
+                self.reading = false
+                guard self.followGarageBand else { return }
+                if let key = key {
+                    let newScale = key.minor ? 2 : 1
+                    if key.root != self.root || newScale != self.scale {
+                        self.releaseAll()
+                        self.root = key.root
+                        self.scale = newScale
+                    }
+                    self.syncNote = "following GarageBand"
+                } else {
+                    self.syncNote = "GarageBand key not found (press D)"
+                }
+                self.needsDisplay = true
+            }
+        }
+    }
+
+    func dumpGarageBand() {
+        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("garageband-ax.txt")
+        let text = GarageBand.strings()?.joined(separator: "\n") ?? "GarageBand is not running"
+        try? text.write(to: url, atomically: true, encoding: .utf8)
+        syncNote = "saved garageband-ax.txt in your home folder"
+    }
+
+    private func record(_ size: Double) {
+        if softSamples.count < 5 {
+            softSamples.append(size)
+        } else {
+            hardSamples.append(size)
+        }
+        guard hardSamples.count == 5 else { return }
+        let soft = softSamples.sorted()[2], hard = hardSamples.sorted()[2]   // medians
+        calibrating = false
+        if hard > soft + 0.05 {
+            softSize = soft
+            hardSize = hard
+            UserDefaults.standard.set(soft, forKey: "soft2")
+            UserDefaults.standard.set(hard, forKey: "hard2")
+            print(String(format: "Calibrated: soft %.2f, hard %.2f", soft, hard))
+        } else {
+            print("Soft and hard taps were too similar. Press K and try again.")
+        }
+    }
+
+    override func pressureChange(with event: NSEvent) {
+        guard modulationOn else { return }
+        let amount = event.stage >= 2 ? 1 : (event.stage == 1 ? event.pressure : 0)
+        midi.modWheel(Int(amount * 127))
+    }
+
+    func releaseAll() {
+        for f in fingers.values { for n in f.notes { midi.noteOff(n) } }
+        fingers.removeAll()
+        midi.bend(8192)
+        midi.modWheel(0)
+        sustaining = false
+        midi.sustain(false)
+        needsDisplay = true
+    }
+
+    override func keyUp(with event: NSEvent) {
+        if event.keyCode == 49 {                                   // Space
+            sustaining = false
+            midi.sustain(false)
+            needsDisplay = true
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { NSApp.terminate(nil); return }   // Esc
+        if editing && [51, 125, 126].contains(Int(event.keyCode)) {
+            if let i = selected, custom.indices.contains(i) {
+                if event.keyCode == 51 { custom.remove(at: i); selected = nil; drag = nil }
+                else { custom[i].semitone += event.keyCode == 126 ? 1 : -1; custom[i].chord = [] }
+                saveCustom()
+                needsDisplay = true
+            }
+            return
+        }
+        if event.isARepeat { return }
+        switch event.charactersIgnoringModifiers?.lowercased() {
+        case " ": sustaining = true; midi.sustain(true)
+        case "v": curve = (curve + 1) % curves.count
+        case "s": if followGarageBand { toggleFollow() }; releaseAll(); scale = (scale + 1) % scales.count
+        case "r": if followGarageBand { toggleFollow() }; releaseAll(); root = (root + 1) % 12
+        case "l": releaseAll(); editing = false; drag = nil; layoutIndex = (layoutIndex + 1) % layoutNames.count
+        case "g": toggleFollow()
+        case "d": dumpGarageBand()
+        case "e":
+            releaseAll()
+            if editing { saveCustom() }
+            editing.toggle()
+            drag = nil
+            selected = nil
+            if editing {
+                if custom.isEmpty {                       // start from the layout on screen
+                    custom = layoutIndex == 3 ? pianoRow(y: 0, height: 1, offset: 0) : zones
+                }
+                layoutIndex = 3
+            }
+        case "n" where editing:
+            custom.append(Zone(x: min(0.875, Double(lastTouch.x)), y: min(0.6, Double(lastTouch.y)),
+                               w: 0.125, h: 0.4, semitone: 0))
+            selected = custom.count - 1
+            saveCustom()
+        case "z": releaseAll(); baseNote = max(24, baseNote - 12)
+        case "x": releaseAll(); baseNote = min(96, baseNote + 12)
+        case "k": calibrating = true; softSamples = []; hardSamples = []
+        case "m": modulationOn.toggle(); midi.modWheel(0)
+        default: break
+        }
+        needsDisplay = true
+    }
+
+    private func text(_ s: String, at p: NSPoint, color: NSColor, size: CGFloat = 14) {
+        s.draw(at: p, withAttributes: [
+            .font: NSFont.systemFont(ofSize: size, weight: .semibold),
+            .foregroundColor: color
+        ])
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let w = bounds.width, h = bounds.height
+        let held = Set(fingers.values.filter { !$0.notes.isEmpty }.compactMap { $0.zone })
+        let octave = baseNote / 12 - 1
+
+        NSColor.darkGray.setFill()
+        bounds.fill()
+        for (i, z) in zones.enumerated() {
+            let rect = NSRect(x: z.x * Double(w), y: z.y * Double(h),
+                              width: z.w * Double(w), height: z.h * Double(h))
+            (held.contains(i) ? NSColor.systemTeal : (z.dark ? NSColor.black : NSColor.white)).setFill()
+            rect.fill()
+            (editing && selected == i ? NSColor.systemRed : NSColor.gray).setStroke()
+            let outline = NSBezierPath(rect: rect)
+            outline.lineWidth = editing && selected == i ? 4 : 1
+            outline.stroke()
+
+            let playing = notes(for: z)
+            let n = playing[0]
+            var label = noteNames[(n + 120) % 12]
+            if z.chord.isEmpty { label += z.dark ? "" : "\(n / 12 - 1)" }
+            else if z.chord.first == 3 { label += z.chord.last == 6 ? "dim" : "m" }
+            let locked = z.chord.isEmpty && n != baseNote + z.semitone
+            text(label, at: NSPoint(x: rect.minX + 8, y: rect.minY + (z.dark ? 8 : 34)),
+                 color: locked ? .gray : (z.dark ? .white : .black), size: z.dark ? 13 : 20)
+        }
+        for f in fingers.values {
+            (f.rejected ? NSColor.systemRed : NSColor.systemOrange).setFill()
+            NSBezierPath(ovalIn: NSRect(x: f.position.x * w - 10, y: f.position.y * h - 10,
+                                        width: 20, height: 20)).fill()
+        }
+
+        let scaleText = scale == 0 ? "off" : "\(noteNames[root]) \(scales[scale].name)"
+        let info = "Octave \(octave)   V curve: \(curves[curve].name)   S scale: \(scaleText)   R root   "
+            + "Space sustain\(sustaining ? " ON" : "")   M mod: \(modulationOn ? "on" : "off")"
+        NSColor.windowBackgroundColor.setFill()
+        NSRect(x: 0, y: h - 26, width: w, height: 26).fill()
+        text(info, at: NSPoint(x: 8, y: h - 21), color: .labelColor, size: 12)
+        var status = "\(lastHit)   L: \(layoutNames[layoutIndex])   G/E/K   Esc quit   \(syncNote)"
+        if editing { status = "EDIT: drag zone, top-right corner resizes. N new, Delete, Up/Down note, E done" }
+        if calibrating {
+            status = softSamples.count < 5
+                ? "Tap SOFTLY: \(softSamples.count)/5"
+                : "Tap HARD: \(hardSamples.count)/5"
+        }
+        NSColor.windowBackgroundColor.setFill()
+        NSRect(x: 0, y: 0, width: w, height: 26).fill()
+        text(status, at: NSPoint(x: 8, y: 5), color: .labelColor, size: 12)
+    }
+}
+
+// MARK: - App
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    var window: NSWindow!
+    var view: KeyboardView!
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let frame = NSRect(x: 0, y: 0, width: 800, height: 500)
+        window = NSWindow(contentRect: frame, styleMask: [.titled, .closable],
+                          backing: .buffered, defer: false)
+        window.title = "MacBoard"
+        view = KeyboardView(frame: frame)
+        window.contentView = view
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(view)
+        onFrame = { [weak self] contacts in self?.view.handle(contacts) }
+        if !startTrackpad() { print("Could not read the trackpad on this macOS version.") }
+        NSApp.activate(ignoringOtherApps: true)
+        view.lockCursor()
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) { view?.lockCursor() }
+    func applicationWillResignActive(_ notification: Notification) { view?.releaseAll(); view?.unlockCursor() }
+    func applicationWillTerminate(_ notification: Notification) { view?.releaseAll(); view?.unlockCursor() }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.regular)
+
+// A minimal app menu so that Cmd+Q works.
+let menuBar = NSMenu()
+let appItem = NSMenuItem()
+let appMenu = NSMenu()
+appMenu.addItem(withTitle: "Quit MacBoard",
+                action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+appItem.submenu = appMenu
+menuBar.addItem(appItem)
+app.mainMenu = menuBar
+app.run()

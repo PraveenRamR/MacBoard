@@ -6,6 +6,12 @@ Play your MacBook trackpad as a velocity-sensitive MIDI keyboard in GarageBand.
 
 > **Status: early version.** It has not yet been widely tested. It is built for the MacBook's built-in trackpad and needs macOS 11 or newer.
 
+## Logic Pro: expected to work, not tested yet
+
+MacBoard sends standard MIDI, so Logic Pro should see it like any other keyboard. **Nobody has tested this yet.** Key sync (`G`) works with GarageBand only.
+
+**Testers wanted:** if you have Logic Pro, please try it and [open a GitHub issue](https://github.com/PraveenRamR/MacBoard/issues/new) with your Mac model, macOS and Logic Pro versions, and what worked or didn't. Reports that everything works are useful too.
+
 ## Is it safe? Why does macOS warn me?
 
 macOS shows a warning because **MacBoard is not yet notarized by Apple**. Notarization is planned for later. Until then, Apple has not scanned this app, so you don't have to take our word for it: the full source code is in this repository and you can build it yourself.

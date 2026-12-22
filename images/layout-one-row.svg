@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="570" viewBox="0 0 840 570">
+<rect width="840" height="570" rx="14" fill="#f4f5f7"/>
+<text x="420" y="36" font-family="Helvetica,Arial,sans-serif" font-size="22" fill="#111" text-anchor="middle" font-weight="bold">One row: the whole trackpad is one octave</text>
+<rect x="20.0" y="56" width="100.0" height="450" rx="4" fill="#fff" stroke="#888" stroke-width="1.5"/>
+<text x="70.0" y="488" font-family="Helvetica,Arial,sans-serif" font-size="20" fill="#111" text-anchor="middle" font-weight="bold">C4</text>
+<rect x="120.0" y="56" width="100.0" height="450" rx="4" fill="#fff" stroke="#888" stroke-width="1.5"/>
+<text x="170.0" y="488" font-family="Helvetica,Arial,sans-serif" font-size="20" fill="#111" text-anchor="middle" font-weight="bold">D4</text>
+<rect x="220.0" y="56" width="100.0" height="450" rx="4" fill="#fff" stroke="#888" stroke-width="1.5"/>
+<text x="270.0" y="488" font-family="Helvetica,Arial,sans-serif" font-size="20" fill="#111" text-anchor="middle" font-weight="bold">E4</text>
+<rect x="320.0" y="56" width="100.0" height="450" rx="4" fill="#fff" stroke="#888" stroke-width="1.5"/>
+<text x="370.0" y="488" font-family="Helvetica,Arial,sans-serif" font-size="20" fill="#111" text-anchor="middle" font-weight="bold">F4</text>
+<rect x="420.0" y="56" width="100.0" height="450" rx="4" fill="#fff" stroke="#888" stroke-width="1.5"/>
+<text x="470.0" y="488" font-family="Helvetica,Arial,sans-serif" font-size="20" fill="#111" text-anchor="middle" font-weight="bold">G4</text>
+<rect x="520.0" y="56" width="100.0" height="450" rx="4" fill="#fff" stroke="#888" stroke-width="1.5"/>
+<text x="570.0" y="488" font-family="Helvetica,Arial,sans-serif" font-size="20" fill="#111" text-anchor="middle" font-weight="bold">A4</text>
+<rect x="620.0" y="56" width="100.0" height="450" rx="4" fill="#fff" stroke="#888" stroke-width="1.5"/>
+<text x="670.0" y="488" font-family="Helvetica,Arial,sans-serif" font-size="20" fill="#111" text-anchor="middle" font-weight="bold">B4</text>
+<rect x="720.0" y="56" width="100.0" height="450" rx="4" fill="#fff" stroke="#888" stroke-width="1.5"/>
+<text x="770.0" y="488" font-family="Helvetica,Arial,sans-serif" font-size="20" fill="#111" text-anchor="middle" font-weight="bold">C5</text>
+<rect x="90.0" y="56" width="60.0" height="247.50000000000003" rx="4" fill="#1d1f23" stroke="#1d1f23" stroke-width="1.5"/>
+<text x="120.0" y="289.5" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#fff" text-anchor="middle" font-weight="normal">C#</text>
+<rect x="190.0" y="56" width="60.0" height="247.50000000000003" rx="4" fill="#1d1f23" stroke="#1d1f23" stroke-width="1.5"/>
+<text x="220.0" y="289.5" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#fff" text-anchor="middle" font-weight="normal">D#</text>
+<rect x="390.0" y="56" width="60.0" height="247.50000000000003" rx="4" fill="#1d1f23" stroke="#1d1f23" stroke-width="1.5"/>
+<text x="420.0" y="289.5" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#fff" text-anchor="middle" font-weight="normal">F#</text>
+<rect x="490.0" y="56" width="60.0" height="247.50000000000003" rx="4" fill="#1d1f23" stroke="#1d1f23" stroke-width="1.5"/>
+<text x="520.0" y="289.5" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#fff" text-anchor="middle" font-weight="normal">G#</text>
+<rect x="590.0" y="56" width="60.0" height="247.50000000000003" rx="4" fill="#1d1f23" stroke="#1d1f23" stroke-width="1.5"/>
+<text x="620.0" y="289.5" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#fff" text-anchor="middle" font-weight="normal">A#</text>
+<text x="420" y="544" font-family="Helvetica,Arial,sans-serif" font-size="16" fill="#555" text-anchor="middle" font-weight="normal">Far edge of the trackpad at the top, the edge nearest you at the bottom</text>
+</svg>

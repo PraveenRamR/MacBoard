@@ -2,6 +2,8 @@
 
 Play your MacBook trackpad as a velocity-sensitive MIDI keyboard in GarageBand.
 
+![A finger taps the trackpad, MacBoard sends a MIDI note, GarageBand plays it](images/how-it-works.svg)
+
 > **Status: early version.** It has not yet been widely tested. It is built for the MacBook's built-in trackpad and needs macOS 11 or newer.
 
 ## Is it safe? Why does macOS warn me?
@@ -20,6 +22,8 @@ What the code does:
 Only download it from this repository.
 
 ## Install
+
+![Open the app, go to Privacy and Security, click Open Anyway](images/open-anyway.svg)
 
 ### Option A: download the app
 
@@ -55,6 +59,8 @@ Choose another instrument in GarageBand to change the sound.
 
 ## Using the trackpad as a mouse again
 
+![Press Cmd+Tab to switch from playing to using the mouse](images/mouse-or-play.svg)
+
 While MacBoard is in front, the pointer is hidden and locked, so **use the keyboard to leave**:
 
 | You want to | Do this |
@@ -87,10 +93,18 @@ Notes play only while MacBoard is in front.
 
 ### Layouts
 
+![One-row piano layout on the trackpad](images/layout-one-row.svg)
+
 - **One row:** one octave, C to C. Black keys are in the upper part.
 - **Two rows:** the top row is one octave higher than the bottom row.
 - **Chord pads:** each pad plays a three-note chord from the chosen key.
 - **Custom:** your own zones.
+
+![Two-row layout](images/layout-two-rows.svg)
+
+![Chord pad layout in C major](images/layout-chord-pads.svg)
+
+*The pictures are illustrations of the layouts, not screenshots.*
 
 ### Editing a custom layout
 

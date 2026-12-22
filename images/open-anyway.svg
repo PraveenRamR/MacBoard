@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="212" viewBox="0 0 840 212">
+<rect width="840" height="212" rx="14" fill="#f4f5f7"/>
+<text x="420" y="34" font-family="Helvetica,Arial,sans-serif" font-size="22" fill="#111" text-anchor="middle" font-weight="bold">First launch: getting past the warning</text>
+<rect x="20" y="58" width="240" height="110" rx="12" fill="#fff" stroke="#0a7d86" stroke-width="1.5"/>
+<text x="140" y="104" font-family="Helvetica,Arial,sans-serif" font-size="20" fill="#111" text-anchor="middle" font-weight="bold">1. Open the app</text>
+<text x="140" y="136" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#444" text-anchor="middle" font-weight="normal">then click Done</text>
+<path d="M266 113 h22 m-9 -8 l9 8 l-9 8" fill="none" stroke="#0a7d86" stroke-width="3"/>
+<rect x="300" y="58" width="240" height="110" rx="12" fill="#fff" stroke="#0a7d86" stroke-width="1.5"/>
+<text x="420" y="104" font-family="Helvetica,Arial,sans-serif" font-size="20" fill="#111" text-anchor="middle" font-weight="bold">2. System Settings</text>
+<text x="420" y="136" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#444" text-anchor="middle" font-weight="normal">Privacy &amp; Security</text>
+<path d="M546 113 h22 m-9 -8 l9 8 l-9 8" fill="none" stroke="#0a7d86" stroke-width="3"/>
+<rect x="580" y="58" width="240" height="110" rx="12" fill="#fff" stroke="#0a7d86" stroke-width="1.5"/>
+<text x="700" y="104" font-family="Helvetica,Arial,sans-serif" font-size="20" fill="#111" text-anchor="middle" font-weight="bold">3. Open Anyway</text>
+<text x="700" y="136" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#444" text-anchor="middle" font-weight="normal">and confirm</text>
+<text x="420" y="196" font-family="Helvetica,Arial,sans-serif" font-size="15" fill="#555" text-anchor="middle" font-weight="normal">Needed because the app is not notarized yet</text>
+</svg>

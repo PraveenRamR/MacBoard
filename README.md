@@ -12,8 +12,11 @@
 ![Status](https://img.shields.io/badge/status-early%20version-f2c94c?style=for-the-badge)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3fb950?style=for-the-badge)](LICENSE)
 
+[![Install MacBoard](https://img.shields.io/badge/%E2%AC%87%20Install-MacBoard.dmg-0f9da8?style=for-the-badge)](https://github.com/PraveenRamR/MacBoard/releases/latest/download/MacBoard.dmg)
+
 [**Features**](#-features) &nbsp;•&nbsp;
-[**Install**](#-install) &nbsp;•&nbsp;
+[**Install**](https://github.com/PraveenRamR/MacBoard/releases/latest/download/MacBoard.dmg) &nbsp;•&nbsp;
+[**Install guide**](#-install) &nbsp;•&nbsp;
 [**First use**](#-first-use) &nbsp;•&nbsp;
 [**Controls**](#-controls) &nbsp;•&nbsp;
 [**Troubleshooting**](#-troubleshooting) &nbsp;•&nbsp;

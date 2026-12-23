@@ -4,7 +4,7 @@
 
 # MacBoard
 
-### Play your MacBook trackpad as a velocity-sensitive MIDI keyboard in GarageBand.
+### Play your MacBook trackpad as a velocity-sensitive MIDI keyboard in GarageBand. 
 
 ![Platform](https://img.shields.io/badge/macOS-11%2B-0f9da8?style=for-the-badge&logo=apple&logoColor=white)
 ![Swift](https://img.shields.io/badge/Swift-AppKit-ff8c29?style=for-the-badge&logo=swift&logoColor=white)

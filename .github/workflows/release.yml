@@ -1,0 +1,39 @@
+# Builds MacBoard.dmg from the source and attaches it to a GitHub release.
+# Runs when a version tag such as v0.1.0 is pushed.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the DMG
+        run: bash build_dmg.sh
+      - name: Show the chip types
+        run: |
+          hdiutil attach MacBoard.dmg -mountpoint /tmp/mb -nobrowse
+          lipo -archs /tmp/mb/MacBoard.app/Contents/MacOS/MacBoard
+          hdiutil detach /tmp/mb
+          shasum -a 256 MacBoard.dmg > MacBoard.dmg.sha256
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'NOTES'
+          First public build of MacBoard. It is an **early version**.
+
+          **Download `MacBoard.dmg`**, open it and drag MacBoard to Applications.
+
+          MacBoard is **not notarized by Apple**, so macOS blocks it the first time:
+          open it, click **Done**, then go to **System Settings → Privacy & Security** and click **Open Anyway**.
+
+          This file was built by GitHub Actions from the source code of this tag.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" MacBoard.dmg MacBoard.dmg.sha256 --title "MacBoard $GITHUB_REF_NAME" --notes-file notes.md

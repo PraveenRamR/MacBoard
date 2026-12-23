@@ -82,9 +82,13 @@ What the code does:
 
 ### Option A: download the app
 
-Use this if a `MacBoard.dmg` is listed under **Releases**.
+<div align="center">
 
-1. Download `MacBoard.dmg` and open it.
+[![Download MacBoard.dmg](https://img.shields.io/badge/%E2%AC%87%20Download-MacBoard.dmg-0f9da8?style=for-the-badge)](https://github.com/PraveenRamR/MacBoard/releases/latest/download/MacBoard.dmg)
+
+</div>
+
+1. [Download `MacBoard.dmg`](https://github.com/PraveenRamR/MacBoard/releases/latest/download/MacBoard.dmg) and open it.
 2. Drag **MacBoard** onto **Applications**.
 3. Open MacBoard from Applications. macOS blocks it and says it can't verify the app. Click **Done** (do not choose Move to Trash).
 4. Open **System Settings → Privacy & Security** and scroll down to **Security**.

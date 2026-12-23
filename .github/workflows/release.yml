@@ -36,4 +36,10 @@ jobs:
 
           This file was built by GitHub Actions from the source code of this tag.
           NOTES
-          gh release create "$GITHUB_REF_NAME" MacBoard.dmg MacBoard.dmg.sha256 --title "MacBoard $GITHUB_REF_NAME" --notes-file notes.md
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            # The release was already created on the website: add the files and notes.
+            gh release upload "$GITHUB_REF_NAME" MacBoard.dmg MacBoard.dmg.sha256 --clobber
+            gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" MacBoard.dmg MacBoard.dmg.sha256 --title "MacBoard $GITHUB_REF_NAME" --notes-file notes.md
+          fi

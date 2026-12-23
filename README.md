@@ -235,6 +235,10 @@ Bug reports, test results and ideas are welcome. [Open an issue](https://github.
 
 Please read the [Contributing guide](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md). For security problems, see the [Security Policy](SECURITY.md).
 
+## 👤 Author
+
+Created by **Praveen Ram Ramasubramani** ([@PraveenRamR](https://github.com/PraveenRamR)).
+
 ## 📄 License
 
 [MIT](LICENSE) © 2026 Praveen Ram Ramasubramani

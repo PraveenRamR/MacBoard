@@ -5,6 +5,7 @@
 //         Space (hold) = sustain, M = press-to-modulate, Esc = quit
 //         L = layout, G = follow GarageBand key, D = save GarageBand debug dump
 //         E = edit custom layout (N = new zone, Delete = remove, Up/Down = change note)
+//         P = tap-to-play / aim-then-click, F = full screen
 
 import AppKit
 import CoreMIDI
@@ -73,6 +74,8 @@ let frameCallback: FrameCallback = { _, data, count, _, _ in
     return 0
 }
 
+var trackpadAspect: CGFloat = 1.55        // width / height, replaced by the real value if available
+
 func startTrackpad() -> Bool {
     let path = "/System/Library/PrivateFrameworks/MultitouchSupport.framework/MultitouchSupport"
     guard let lib = dlopen(path, RTLD_NOW),
@@ -85,6 +88,16 @@ func startTrackpad() -> Bool {
     typealias Start = @convention(c) (UnsafeMutableRawPointer, Int32) -> Void
 
     guard let device = unsafeBitCast(createSym, to: Create.self)() else { return false }
+    if let sizeSym = dlsym(lib, "MTDeviceGetSensorSurfaceDimensions") {
+        typealias Size = @convention(c) (UnsafeMutableRawPointer, UnsafeMutablePointer<Int32>,
+                                         UnsafeMutablePointer<Int32>) -> Int32
+        var width: Int32 = 0, height: Int32 = 0
+        _ = unsafeBitCast(sizeSym, to: Size.self)(device, &width, &height)
+        if width > 0 && height > 0 {
+            let ratio = CGFloat(width) / CGFloat(height)
+            if ratio > 1 && ratio < 2.5 { trackpadAspect = ratio }
+        }
+    }
     unsafeBitCast(registerSym, to: Register.self)(device, frameCallback)
     unsafeBitCast(startSym, to: Start.self)(device, 0)
     return true
@@ -214,7 +227,21 @@ final class KeyboardView: NSView {
         var zone: Int? = nil          // for highlighting
         var notes: [Int] = []         // empty until the tap strength has been measured
         var startX: CGFloat = 0
+        var size: Double = 0          // latest contact size
+        var velocity = 0
     }
+
+    struct Ripple {
+        let at: CGPoint
+        let strength: CGFloat         // 0...1
+        let start = ProcessInfo.processInfo.systemUptime
+    }
+    var ripples: [Ripple] = []
+    var animation: Timer?
+    var aimMode = UserDefaults.standard.bool(forKey: "aim")
+    var pressed = false
+    // Calibration always uses taps.
+    var clickToPlay: Bool { return aimMode && !calibrating }
 
     let midi = MIDIOut()
     var fingers: [Int32: Finger] = [:]
@@ -295,6 +322,7 @@ final class KeyboardView: NSView {
         for c in contacts {
             var f = fingers[c.id] ?? Finger(position: c.position, peak: c.size, frames: 0)
             f.position = c.position
+            f.size = c.size
             f.frames += 1
 
             if !f.rejected && isPalm(c) {
@@ -304,7 +332,9 @@ final class KeyboardView: NSView {
                 stop(playing, ignoring: c.id)
             }
             if !f.rejected {
-                if f.notes.isEmpty {
+                if f.notes.isEmpty && clickToPlay {
+                    // Aiming: the key is highlighted and nothing sounds until a click.
+                } else if f.notes.isEmpty {
                     f.peak = max(f.peak, c.size)
                     // Two frames to measure the tap; very faint touches are ignored.
                     if f.frames >= 2 && !isFaint(f.peak) { play(&f) }
@@ -368,7 +398,9 @@ final class KeyboardView: NSView {
         for n in playing { midi.noteOn(n, velocity) }
         f.zone = i
         f.notes = playing
+        f.velocity = velocity
         f.startX = f.position.x
+        addRipple(at: f.position, strength: CGFloat(velocity) / 127)
         let delay = (ProcessInfo.processInfo.systemUptime - f.start) * 1000
         lastHit = String(format: "velocity %d   size %.2f   delay %.0f ms", velocity, f.peak, delay)
         if calibrating { record(f.peak) }
@@ -386,7 +418,7 @@ final class KeyboardView: NSView {
         defer {
             if fingers.isEmpty { midi.bend(8192); midi.modWheel(0) }
         }
-        if f.rejected { return }
+        if f.rejected || (clickToPlay && f.notes.isEmpty) { return }
         let veryShortTap = f.notes.isEmpty
         if veryShortTap {
             if isFaint(f.peak) { return }
@@ -466,7 +498,45 @@ final class KeyboardView: NSView {
         }
     }
 
+    private func click(down: Bool) {
+        if down {
+            // The finger pressing down is the one with the largest contact.
+            let waiting = fingers.filter { !$0.value.rejected && $0.value.notes.isEmpty }
+            guard let id = waiting.max(by: { $0.value.size < $1.value.size })?.key,
+                  var f = fingers[id] else { return }
+            f.peak = f.size
+            f.start = ProcessInfo.processInfo.systemUptime
+            play(&f)
+            fingers[id] = f
+        } else {
+            for id in Array(fingers.keys) {
+                guard let playing = fingers[id]?.notes, !playing.isEmpty else { continue }
+                fingers[id]?.notes = []
+                stop(playing, ignoring: id)
+            }
+            midi.bend(8192)
+        }
+        needsDisplay = true
+    }
+
+    private func addRipple(at point: CGPoint, strength: CGFloat) {
+        ripples.append(Ripple(at: point, strength: strength))
+        guard animation == nil else { return }
+        animation = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
+            guard let self = self else { timer.invalidate(); return }
+            let now = ProcessInfo.processInfo.systemUptime
+            self.ripples.removeAll { now - $0.start > 0.45 }
+            if self.ripples.isEmpty { timer.invalidate(); self.animation = nil }
+            self.needsDisplay = true
+        }
+    }
+
     override func pressureChange(with event: NSEvent) {
+        if clickToPlay && !editing {
+            let down = event.stage >= 1
+            if down != pressed { pressed = down; click(down: down) }
+            return
+        }
         guard modulationOn else { return }
         let amount = event.stage >= 2 ? 1 : (event.stage == 1 ? event.pressure : 0)
         midi.modWheel(Int(amount * 127))
@@ -479,6 +549,7 @@ final class KeyboardView: NSView {
         midi.modWheel(0)
         sustaining = false
         midi.sustain(false)
+        pressed = false
         needsDisplay = true
     }
 
@@ -509,6 +580,11 @@ final class KeyboardView: NSView {
         case "r": if followGarageBand { toggleFollow() }; releaseAll(); root = (root + 1) % 12
         case "l": releaseAll(); editing = false; drag = nil; layoutIndex = (layoutIndex + 1) % layoutNames.count
         case "g": toggleFollow()
+        case "p":
+            releaseAll()
+            aimMode.toggle()
+            UserDefaults.standard.set(aimMode, forKey: "aim")
+        case "f": window?.toggleFullScreen(nil)
         case "d": dumpGarageBand()
         case "e":
             releaseAll()
@@ -543,54 +619,122 @@ final class KeyboardView: NSView {
         ])
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let w = bounds.width, h = bounds.height
-        let held = Set(fingers.values.filter { !$0.notes.isEmpty }.compactMap { $0.zone })
-        let octave = baseNote / 12 - 1
+    // The largest rectangle with the trackpad's proportions that fits between the two text bars.
+    private var padRect: NSRect {
+        let area = bounds.insetBy(dx: 20, dy: 46)
+        var width = area.width, height = width / trackpadAspect
+        if height > area.height { height = area.height; width = height * trackpadAspect }
+        return NSRect(x: area.midX - width / 2, y: area.midY - height / 2, width: width, height: height)
+    }
 
-        NSColor.darkGray.setFill()
+    private func place(_ p: CGPoint, in pad: NSRect) -> NSPoint {
+        return NSPoint(x: pad.minX + p.x * pad.width, y: pad.minY + p.y * pad.height)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let pad = padRect, scaleUp = max(1, pad.width / 800)
+        let all = zones
+        let sounding = Set(fingers.values.filter { !$0.notes.isEmpty }.compactMap { $0.zone })
+        var aimed = Set<Int>()
+        if clickToPlay && !editing {
+            for f in fingers.values where !f.rejected && f.notes.isEmpty {
+                if let i = all.lastIndex(where: { $0.rect.contains(f.position) }) { aimed.insert(i) }
+            }
+        }
+        let octave = baseNote / 12 - 1
+        let white = NSColor(white: 0.97, alpha: 1), black = NSColor(white: 0.12, alpha: 1)
+
+        NSColor(white: 0.17, alpha: 1).setFill()
         bounds.fill()
-        for (i, z) in zones.enumerated() {
-            let rect = NSRect(x: z.x * Double(w), y: z.y * Double(h),
-                              width: z.w * Double(w), height: z.h * Double(h))
-            (held.contains(i) ? NSColor.systemTeal : (z.dark ? NSColor.black : NSColor.white)).setFill()
+
+        // The trackpad
+        let corner = 22 * scaleUp
+        let outline = NSBezierPath(roundedRect: pad.insetBy(dx: -7, dy: -7),
+                                   xRadius: corner + 7, yRadius: corner + 7)
+        NSColor(white: 0.45, alpha: 1).setFill()
+        outline.fill()
+
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(roundedRect: pad, xRadius: corner, yRadius: corner).addClip()
+        NSColor.darkGray.setFill()
+        pad.fill()
+        for (i, z) in all.enumerated() {
+            let rect = NSRect(x: pad.minX + CGFloat(z.x) * pad.width, y: pad.minY + CGFloat(z.y) * pad.height,
+                              width: CGFloat(z.w) * pad.width, height: CGFloat(z.h) * pad.height)
+            var fill = z.dark ? black : white
+            if aimed.contains(i) { fill = NSColor.systemOrange.withAlphaComponent(1) }
+            if sounding.contains(i) { fill = NSColor.systemTeal }
+            fill.setFill()
             rect.fill()
             (editing && selected == i ? NSColor.systemRed : NSColor.gray).setStroke()
-            let outline = NSBezierPath(rect: rect)
-            outline.lineWidth = editing && selected == i ? 4 : 1
-            outline.stroke()
+            let border = NSBezierPath(rect: rect)
+            border.lineWidth = editing && selected == i ? 4 : 1
+            border.stroke()
 
-            let playing = notes(for: z)
-            let n = playing[0]
+            let n = notes(for: z)[0]
             var label = noteNames[(n + 120) % 12]
             if z.chord.isEmpty { label += z.dark ? "" : "\(n / 12 - 1)" }
             else if z.chord.first == 3 { label += z.chord.last == 6 ? "dim" : "m" }
             let locked = z.chord.isEmpty && n != baseNote + z.semitone
-            text(label, at: NSPoint(x: rect.minX + 8, y: rect.minY + (z.dark ? 8 : 34)),
-                 color: locked ? .gray : (z.dark ? .white : .black), size: z.dark ? 13 : 20)
+            text(label, at: NSPoint(x: rect.minX + 8, y: rect.minY + (z.dark ? 8 : 20)),
+                 color: locked ? .gray : (z.dark ? .white : .black), size: (z.dark ? 13 : 20) * scaleUp)
         }
+        let now = ProcessInfo.processInfo.systemUptime
+        for r in ripples {
+            let age = CGFloat((now - r.start) / 0.45)
+            guard age < 1 else { continue }
+            let c = place(r.at, in: pad)
+            let radius = (16 + age * (30 + 90 * r.strength)) * scaleUp
+            let ring = NSBezierPath(ovalIn: NSRect(x: c.x - radius, y: c.y - radius,
+                                                   width: radius * 2, height: radius * 2))
+            ring.lineWidth = (2 + 6 * r.strength) * scaleUp
+            NSColor.systemOrange.withAlphaComponent(1 - age).setStroke()
+            ring.stroke()
+        }
+        NSGraphicsContext.restoreGraphicsState()
+
+        // Fingers, each with a bubble naming its note
         for f in fingers.values {
+            let c = place(f.position, in: pad)
+            let radius = 11 * scaleUp
             (f.rejected ? NSColor.systemRed : NSColor.systemOrange).setFill()
-            NSBezierPath(ovalIn: NSRect(x: f.position.x * w - 10, y: f.position.y * h - 10,
-                                        width: 20, height: 20)).fill()
+            NSBezierPath(ovalIn: NSRect(x: c.x - radius, y: c.y - radius,
+                                        width: radius * 2, height: radius * 2)).fill()
+            if f.rejected || editing { continue }
+
+            var label = ""
+            if let n = f.notes.first {
+                label = "\(noteNames[n % 12])\(n / 12 - 1)   \(f.velocity)"
+            } else if clickToPlay, let z = all.last(where: { $0.rect.contains(f.position) }) {
+                let n = notes(for: z)[0]
+                label = "\(noteNames[(n + 120) % 12])\(n / 12 - 1)   click"
+            }
+            if label.isEmpty { continue }
+            let font = NSFont.systemFont(ofSize: 15 * scaleUp, weight: .bold)
+            let size = label.size(withAttributes: [.font: font])
+            var bubble = NSRect(x: c.x - size.width / 2 - 10, y: c.y + radius + 12,
+                                width: size.width + 20, height: size.height + 8)
+            if bubble.maxY > bounds.maxY - 28 { bubble.origin.y = c.y - radius - 12 - bubble.height }
+            NSColor(white: 0.05, alpha: 0.9).setFill()
+            NSBezierPath(roundedRect: bubble, xRadius: 8, yRadius: 8).fill()
+            label.draw(at: NSPoint(x: bubble.minX + 10, y: bubble.minY + 4),
+                       withAttributes: [.font: font, .foregroundColor: NSColor.white])
         }
 
         let scaleText = scale == 0 ? "off" : "\(noteNames[root]) \(scales[scale].name)"
-        let info = "Octave \(octave)   V curve: \(curves[curve].name)   S scale: \(scaleText)   R root   "
-            + "Space sustain\(sustaining ? " ON" : "")   M mod: \(modulationOn ? "on" : "off")"
-        NSColor.windowBackgroundColor.setFill()
-        NSRect(x: 0, y: h - 26, width: w, height: 26).fill()
-        text(info, at: NSPoint(x: 8, y: h - 21), color: .labelColor, size: 12)
-        var status = "\(lastHit)   L: \(layoutNames[layoutIndex])   G/E/K   Esc quit   \(syncNote)"
+        var info = "Octave \(octave)   P: \(aimMode ? "aim, then click" : "tap to play")"
+        info += "   V: \(curves[curve].name)   S: \(scaleText)"
+        info += "   Space sustain\(sustaining ? " ON" : "")"
+        info += "   M mod: \(modulationOn ? "on" : "off")"
+        text(info, at: NSPoint(x: 10, y: bounds.maxY - 22), color: .white, size: 12)
+        var status = "\(lastHit)   L: \(layoutNames[layoutIndex])   F full screen   G/E/K   Esc quit   \(syncNote)"
         if editing { status = "EDIT: drag zone, top-right corner resizes. N new, Delete, Up/Down note, E done" }
         if calibrating {
             status = softSamples.count < 5
                 ? "Tap SOFTLY: \(softSamples.count)/5"
                 : "Tap HARD: \(hardSamples.count)/5"
         }
-        NSColor.windowBackgroundColor.setFill()
-        NSRect(x: 0, y: 0, width: w, height: 26).fill()
-        text(status, at: NSPoint(x: 8, y: 5), color: .labelColor, size: 12)
+        text(status, at: NSPoint(x: 10, y: 8), color: .white, size: 12)
     }
 }
 
@@ -601,8 +745,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var view: KeyboardView!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let frame = NSRect(x: 0, y: 0, width: 800, height: 500)
-        window = NSWindow(contentRect: frame, styleMask: [.titled, .closable],
+        // Read the trackpad first, so that the window can take its proportions.
+        let trackpadFound = startTrackpad()
+        let frame = NSRect(x: 0, y: 0, width: 900, height: 860 / trackpadAspect + 92)
+        window = NSWindow(contentRect: frame, styleMask: [.titled, .closable, .resizable],
                           backing: .buffered, defer: false)
         window.title = "MacBoard"
         view = KeyboardView(frame: frame)
@@ -611,7 +757,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(view)
         onFrame = { [weak self] contacts in self?.view.handle(contacts) }
-        if !startTrackpad() { print("Could not read the trackpad on this macOS version.") }
+        if !trackpadFound { print("Could not read the trackpad on this macOS version.") }
+        window.collectionBehavior = [.fullScreenPrimary]
         NSApp.activate(ignoringOtherApps: true)
         view.lockCursor()
     }

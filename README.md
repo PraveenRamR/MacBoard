@@ -8,6 +8,19 @@ Play your MacBook trackpad as a velocity-sensitive MIDI keyboard in GarageBand.
 
 > **Status: early version.** It has not yet been widely tested. It is built for the MacBook's built-in trackpad and needs macOS 11 or newer.
 
+## Features
+
+- **Velocity:** softer and harder taps play quieter and louder notes, with three curves and calibration.
+- **On-screen trackpad:** shows the keys, your fingers, and each note as you play it.
+- **Tap to play, or aim, then click** (`P`). *New, little tested.*
+- **Full screen** (`F`). *New, little tested.*
+- **Pitch bend:** slide one finger sideways.
+- **Sustain** (`Space`) and **octave shift** (`Z` / `X`).
+- **Scale lock** with a choice of root note.
+- **Layouts:** one row, two rows, chord pads, or your own custom layout.
+- **Vibrato/modulation** by pressing down hard.
+- **GarageBand key sync** (experimental).
+
 ## Logic Pro: expected to work, not tested yet
 
 MacBoard sends standard MIDI, so Logic Pro should see it like any other keyboard. **Nobody has tested this yet.** Key sync (`G`) works with GarageBand only.
@@ -95,11 +108,20 @@ Notes play only while MacBoard is in front.
 | `S` | Scale lock: off, major, minor, major pentatonic, minor pentatonic |
 | `R` | Change the scale's root note |
 | `L` | Layout: one row, two rows, chord pads, custom |
+| `P` | Switch between tap to play and aim, then click |
+| `F` | Full screen on/off |
 | `E` | Edit the custom layout; press again to save |
 | `G` | Follow the GarageBand project key (major or minor) |
 | `D` | Save a troubleshooting file for key sync |
 | `M` | Vibrato/modulation when you press down hard: on/off |
 | `Esc` or `Cmd+Q` | Quit |
+
+### Two ways to play
+
+- **Tap to play:** touching a key plays it.
+- **Aim, then click:** rest or slide a finger to see which key you are on, then press the trackpad down to play it. Release the click to stop.
+
+The window has the shape of your trackpad and shows where each finger is.
 
 ### Layouts
 
@@ -141,7 +163,7 @@ If it says the key was not found, press `D` and open an issue. Check `garageband
 
 | Problem | Try this |
 |---|---|
-| No sound | Select a software instrument track. Restart GarageBand while MacBoard is open. Check the volume |
+| No sound | Check that the track has an instrument loaded (pick one in the Library). Select a software instrument track. Restart GarageBand while MacBoard is open. Check the volume |
 | Swipes switch desktops | Turn off those gestures in **System Settings → Trackpad → More Gestures** |
 | A finger shows as a red dot | It was treated as a palm, or it is outside every zone. Use your fingertip |
 | Loudness feels uneven | Press `K` again and tap with the same part of your finger |

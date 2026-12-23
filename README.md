@@ -10,6 +10,7 @@
 ![Swift](https://img.shields.io/badge/Swift-AppKit-ff8c29?style=for-the-badge&logo=swift&logoColor=white)
 ![MIDI](https://img.shields.io/badge/MIDI-CoreMIDI-1f2933?style=for-the-badge)
 ![Status](https://img.shields.io/badge/status-early%20version-f2c94c?style=for-the-badge)
+[![License: MIT](https://img.shields.io/badge/license-MIT-3fb950?style=for-the-badge)](LICENSE)
 
 [**Features**](#-features) &nbsp;•&nbsp;
 [**Install**](#-install) &nbsp;•&nbsp;
@@ -231,6 +232,12 @@ Quit MacBoard and drag it from Applications to the Trash. Remove it from the Acc
 ## 🤝 Contributing
 
 Bug reports, test results and ideas are welcome. [Open an issue](https://github.com/PraveenRamR/MacBoard/issues/new).
+
+Please read the [Contributing guide](CONTRIBUTING.md) and [Code of Conduct](CODE_OF_CONDUCT.md). For security problems, see the [Security Policy](SECURITY.md).
+
+## 📄 License
+
+[MIT](LICENSE) © 2026 Praveen Ram Ramasubramani
 
 ---
 

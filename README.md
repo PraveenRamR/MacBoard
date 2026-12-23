@@ -4,6 +4,14 @@
 
 Play your MacBook trackpad as a velocity-sensitive MIDI keyboard in GarageBand.
 
+<p align="center">
+  <a href="media/macboard-promo.mp4"><img src="images/promo.gif" alt="Animated MacBoard promo: tapping, soft and hard hits, pitch bend, chord pads and aim then click" width="320"></a>
+  <br>
+  <a href="media/macboard-promo.mp4"><b>▶ Watch with sound</b></a>
+  <br>
+  <sub>Animated illustration with synthesised sound, not a screen recording.</sub>
+</p>
+
 ![A finger taps the trackpad, MacBoard sends a MIDI note, GarageBand plays it](images/how-it-works.svg)
 
 > **Status: early version.** It has not yet been widely tested. It is built for the MacBook's built-in trackpad and needs macOS 11 or newer.

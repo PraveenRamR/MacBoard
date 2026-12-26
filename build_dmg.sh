@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION="0.1.0"
+VERSION="${VERSION:-0.2.0}"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 APP="$WORK/dmg/MacBoard.app"
@@ -60,8 +60,16 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-# Ad-hoc signature: enough for your own Mac, not for trouble-free sharing.
-codesign --force --sign - "$APP"
+# Sign with the same certificate every time, so macOS keeps the Accessibility permission
+# across updates. Without that certificate, fall back to an ad-hoc signature.
+IDENTITY="MacBoard Signing"
+if security find-certificate -c "$IDENTITY" >/dev/null 2>&1; then
+  echo "Signing with \"$IDENTITY\"..."
+  codesign --force --sign "$IDENTITY" "$APP"
+else
+  echo "No \"$IDENTITY\" certificate found: using an ad-hoc signature."
+  codesign --force --sign - "$APP"
+fi
 
 ln -s /Applications "$WORK/dmg/Applications"
 hdiutil create -volname MacBoard -srcfolder "$WORK/dmg" -ov -format UDZO MacBoard.dmg

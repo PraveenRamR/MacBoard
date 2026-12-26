@@ -14,8 +14,23 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Import the signing certificate
+        env:
+          CERT_P12: ${{ secrets.MACBOARD_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.MACBOARD_CERT_PASSWORD }}
+        run: |
+          if [ -z "$CERT_P12" ]; then echo "::error::The MACBOARD_CERT_P12 secret is missing."; exit 1; fi
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          rm "$RUNNER_TEMP/cert.p12"
       - name: Build the DMG
-        run: bash build_dmg.sh
+        run: VERSION="${GITHUB_REF_NAME#v}" bash build_dmg.sh
       - name: Show the chip types
         run: |
           hdiutil attach MacBoard.dmg -mountpoint /tmp/mb -nobrowse
@@ -27,7 +42,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'NOTES'
-          First public build of MacBoard. It is an **early version**.
+          MacBoard is still an **early version**.
+
+          New since 0.1.0: choose your own chords for the chord pads (<kbd>C</kbd>), and MacBoard now tells you when an update is out.
+
+          Updating from 0.1.0 and using key sync (<kbd>G</kbd>)? Remove MacBoard from the Accessibility list once and add it again.
 
           **Download `MacBoard.dmg`**, open it and drag MacBoard to Applications.
 

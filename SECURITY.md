@@ -25,7 +25,7 @@ This is a spare-time project maintained by one person. I aim to reply within 7 d
 | Accessibility permission (only if you use key sync) | To read the project key from GarageBand's windows |
 | Local files | Saves calibration and layout; `D` writes `garageband-ax.txt` to your home folder |
 
-The code makes no network connections.
+The only network request the code makes is to GitHub's public API, to check for a newer release.
 
 ## Things to know
 

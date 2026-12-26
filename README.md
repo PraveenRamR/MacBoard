@@ -74,7 +74,7 @@ What the code does:
 - 🖱️ Holds the mouse pointer still while MacBoard is the active app.
 - 🔍 If you turn on key sync (<kbd>G</kbd>), reads the text in GarageBand's windows through the Accessibility permission.
 - 💾 Saves your calibration and custom layout on your Mac. If you press <kbd>D</kbd>, it writes `garageband-ax.txt` to your home folder.
-- 📴 Makes no network connections.
+- 🔔 Asks GitHub once a day whether a newer version is out, and when you press <kbd>⌘</kbd> <kbd>U</kbd>. Nothing else goes over the network, and there is no tracking.
 
 > [!CAUTION]
 > Only download it from this repository.
@@ -158,6 +158,7 @@ Notes play only while MacBoard is in front.
 | <kbd>L</kbd> | Layout: one row, two rows, chord pads, custom |
 | <kbd>P</kbd> | Switch between tap to play and aim, then click |
 | <kbd>F</kbd> | Full screen on/off |
+| <kbd>C</kbd> | Choose your own chords for the eight pads; <kbd>Return</kbd> when done |
 | <kbd>E</kbd> | Edit the custom layout; press again to save |
 | <kbd>G</kbd> | Follow the GarageBand project key (major or minor) |
 | <kbd>D</kbd> | Save a troubleshooting file for key sync |
@@ -177,7 +178,7 @@ The window has the shape of your trackpad and shows where each finger is.
 
 - **One row:** one octave, C to C. Black keys are in the upper part.
 - **Two rows:** the top row is one octave higher than the bottom row.
-- **Chord pads:** each pad plays a three-note chord from the chosen key.
+- **Chord pads:** each pad plays a chord from the chosen key, or one you choose with <kbd>C</kbd>: tap a pad, tap a note and a chord type, then **OK**. Chosen chords are saved and do not change with the key.
 - **Custom:** your own zones.
 
 <details>
@@ -230,7 +231,7 @@ If it says the key was not found, press <kbd>D</kbd> and open an issue. Check `g
 | A finger shows as a red dot | It was treated as a palm, or it is outside every zone. Use your fingertip |
 | Loudness feels uneven | Press <kbd>K</kbd> again and tap with the same part of your finger |
 | Sound is delayed | Use wired headphones or the built-in speakers, not Bluetooth |
-| Key sync stopped after an update | Remove MacBoard from the Accessibility list and add it again |
+| Key sync asks for permission again after updating from 0.1.0 | Remove MacBoard from the Accessibility list and add it again. You only need to do this once |
 
 ## 🗑️ Uninstall
 

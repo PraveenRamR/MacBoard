@@ -6,6 +6,7 @@
 //         L = layout, G = follow GarageBand key, D = save GarageBand debug dump
 //         E = edit custom layout (N = new zone, Delete = remove, Up/Down = change note)
 //         P = tap-to-play / aim-then-click, F = full screen
+//         C = choose your own chords for the eight pads (Return = done)
 
 import AppKit
 import CoreMIDI
@@ -139,6 +140,20 @@ func chordPads(root: Int, minor: Bool) -> [Zone] {
     }
 }
 
+// Chord types a pad can be set to: the label suffix and the notes above the root.
+let chordTypes: [(suffix: String, name: String, intervals: [Int])] = [
+    ("", "major", [4, 7]), ("m", "minor", [3, 7]), ("7", "7", [4, 7, 10]),
+    ("maj7", "maj7", [4, 7, 11]), ("m7", "m7", [3, 7, 10]), ("sus2", "sus2", [2, 7]),
+    ("sus4", "sus4", [5, 7]), ("dim", "dim", [3, 6]), ("aug", "aug", [4, 8]),
+    ("add9", "add9", [4, 7, 14])
+]
+
+// A chord the player chose for one pad. It stays the same when the key changes.
+struct PadChord: Codable {
+    var root: Int       // 0 = C ... 11 = B
+    var type: Int       // index into chordTypes
+}
+
 // MARK: - Read the project key from GarageBand's window (macOS Accessibility)
 
 enum GarageBand {
@@ -266,10 +281,25 @@ final class KeyboardView: NSView {
     var drag: (finger: Int32, offset: CGPoint, resize: Bool)? = nil
     var lastTouch = CGPoint(x: 0.5, y: 0.5)
 
+    // Choosing chords for the pads
+    var padChords: [Int: PadChord] = (UserDefaults.standard.data(forKey: "padChords")
+        .flatMap { try? JSONDecoder().decode([Int: PadChord].self, from: $0) }) ?? [:]
+    var choosingChords = false
+    var pickingPad: Int? = nil                  // nil while the eight pads are shown
+    var touching = Set<Int32>()                 // fingers already counted as a tap
+    var preview: [Int] = []
+    var previewID = 0
+
     var zones: [Zone] {
         switch layoutIndex {
         case 1: return pianoRow(y: 0, height: 0.5, offset: 0) + pianoRow(y: 0.5, height: 0.5, offset: 12)
-        case 2: return chordPads(root: root, minor: scales[scale].name.hasPrefix("minor"))
+        case 2:
+            var pads = chordPads(root: root, minor: scales[scale].name.hasPrefix("minor"))
+            for (i, c) in padChords where pads.indices.contains(i) && chordTypes.indices.contains(c.type) {
+                pads[i].semitone = c.root
+                pads[i].chord = chordTypes[c.type].intervals
+            }
+            return pads
         case 3: return custom
         default: return pianoRow(y: 0, height: 1, offset: 0)
         }
@@ -297,8 +327,10 @@ final class KeyboardView: NSView {
     }
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    var paused = false      // true while an alert is on screen
+
     func lockCursor() {
-        guard !cursorLocked, let window = window, let screen = NSScreen.screens.first else { return }
+        guard !paused, !cursorLocked, let window = window, let screen = NSScreen.screens.first else { return }
         let centre = CGPoint(x: window.frame.midX, y: screen.frame.height - window.frame.midY)
         CGWarpMouseCursorPosition(centre)
         CGAssociateMouseAndMouseCursorPosition(0)
@@ -315,9 +347,10 @@ final class KeyboardView: NSView {
 
     func handle(_ contacts: [Contact]) {
         // The raw data arrives even when another app is in front, so ignore it then.
-        guard NSApp.isActive else { return }
+        guard NSApp.isActive, !paused else { return }
 
         if editing { edit(contacts); return }
+        if choosingChords { chooseChords(contacts); return }
 
         for c in contacts {
             var f = fingers[c.id] ?? Finger(position: c.position, peak: c.size, frames: 0)
@@ -374,6 +407,150 @@ final class KeyboardView: NSView {
             drag = (c.id, CGPoint(x: px - z.x, y: py - z.y), corner)
         }
         needsDisplay = true
+    }
+
+    // MARK: Choosing chords
+
+    private enum ChordButton { case pad(Int), note(Int), kind(Int), keyDefault, ok, done }
+
+    // The buttons on the trackpad while choosing chords, in 0...1 coordinates.
+    private var chordButtons: [(rect: CGRect, button: ChordButton)] {
+        var list: [(rect: CGRect, button: ChordButton)] = []
+        if pickingPad == nil {
+            for i in 0..<8 {
+                list.append((CGRect(x: Double(i % 4) * 0.25, y: i < 4 ? 0.6 : 0.2, width: 0.25, height: 0.4), .pad(i)))
+            }
+            list.append((CGRect(x: 0, y: 0, width: 1, height: 0.2), .done))
+        } else {
+            for i in 0..<12 {
+                list.append((CGRect(x: Double(i % 6) / 6, y: i < 6 ? 0.8 : 0.6, width: 1.0 / 6, height: 0.2), .note(i)))
+            }
+            for i in 0..<chordTypes.count {
+                list.append((CGRect(x: Double(i % 5) * 0.2, y: i < 5 ? 0.38 : 0.18, width: 0.2, height: 0.2), .kind(i)))
+            }
+            list.append((CGRect(x: 0, y: 0, width: 0.5, height: 0.16), .keyDefault))
+            list.append((CGRect(x: 0.5, y: 0, width: 0.5, height: 0.16), .ok))
+        }
+        return list
+    }
+
+    // What a pad is set to now, chosen or taken from the key.
+    private func padChord(_ i: Int) -> PadChord {
+        if let c = padChords[i] { return c }
+        let z = chordPads(root: root, minor: scales[scale].name.hasPrefix("minor"))[i]
+        let type = chordTypes.firstIndex { $0.intervals == z.chord } ?? 0
+        return PadChord(root: z.semitone % 12, type: type)
+    }
+
+    private func chordName(_ c: PadChord) -> String {
+        return noteNames[c.root] + chordTypes[c.type].suffix
+    }
+
+    // Each new finger counts as one tap.
+    private func chooseChords(_ contacts: [Contact]) {
+        for c in contacts where !touching.contains(c.id) && !isPalm(c) {
+            guard let hit = chordButtons.first(where: { $0.rect.contains(c.position) }) else { continue }
+            press(hit.button)
+            addRipple(at: c.position, strength: 0.3)
+        }
+        touching = Set(contacts.map { $0.id })
+        needsDisplay = true
+    }
+
+    private func press(_ button: ChordButton) {
+        switch button {
+        case .pad(let i):
+            pickingPad = i
+            hear(padChord(i))
+        case .note(let n):
+            guard let i = pickingPad else { return }
+            var c = padChord(i); c.root = n
+            choose(c, for: i)
+        case .kind(let t):
+            guard let i = pickingPad else { return }
+            var c = padChord(i); c.type = t
+            choose(c, for: i)
+        case .keyDefault:
+            guard let i = pickingPad else { return }
+            padChords[i] = nil
+            savePadChords()
+            hear(padChord(i))
+        case .ok:
+            pickingPad = nil
+        case .done:
+            finishChoosing()
+        }
+    }
+
+    private func choose(_ c: PadChord, for i: Int) {
+        padChords[i] = c
+        savePadChords()
+        hear(c)
+    }
+
+    private func savePadChords() {
+        if let data = try? JSONEncoder().encode(padChords) { UserDefaults.standard.set(data, forKey: "padChords") }
+    }
+
+    // Play the chord briefly, so it can be checked by ear.
+    private func hear(_ c: PadChord) {
+        stopPreview()
+        preview = ([0] + chordTypes[c.type].intervals).map { baseNote + c.root + $0 }.filter { $0 >= 0 && $0 <= 127 }
+        for n in preview { midi.noteOn(n, 80) }
+        let id = previewID
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            if id == self.previewID { self.stopPreview() }
+        }
+    }
+
+    private func stopPreview() {
+        previewID += 1
+        for n in preview { midi.noteOff(n) }
+        preview = []
+    }
+
+    private func finishChoosing() {
+        stopPreview()
+        choosingChords = false
+        pickingPad = nil
+    }
+
+    private func drawChordButtons(in pad: NSRect, scaleUp: CGFloat) {
+        let current = pickingPad.map { padChord($0) }
+        for (area, button) in chordButtons {
+            let rect = NSRect(x: pad.minX + area.minX * pad.width, y: pad.minY + area.minY * pad.height,
+                              width: area.width * pad.width, height: area.height * pad.height)
+            var label = ""
+            var fill = NSColor(white: 0.97, alpha: 1)
+            switch button {
+            case .pad(let i):
+                label = chordName(padChord(i))
+                if padChords[i] != nil { fill = NSColor.systemYellow }
+            case .note(let n):
+                label = noteNames[n]
+                if current?.root == n { fill = NSColor.systemTeal }
+            case .kind(let t):
+                label = chordTypes[t].name
+                if current?.type == t { fill = NSColor.systemTeal }
+            case .keyDefault:
+                label = "Use the key's chord"
+                fill = NSColor(white: 0.8, alpha: 1)
+            case .ok:
+                label = "OK: " + (current.map { chordName($0) } ?? "")
+                fill = NSColor.systemGreen
+            case .done:
+                label = "Done"
+                fill = NSColor.systemGreen
+            }
+            fill.setFill()
+            rect.fill()
+            NSColor.gray.setStroke()
+            NSBezierPath(rect: rect).stroke()
+            let font = NSFont.systemFont(ofSize: 18 * scaleUp, weight: .semibold)
+            let size = label.size(withAttributes: [.font: font])
+            label.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2),
+                       withAttributes: [.font: font, .foregroundColor: NSColor.black])
+        }
     }
 
     func saveCustom() {
@@ -532,6 +709,7 @@ final class KeyboardView: NSView {
     }
 
     override func pressureChange(with event: NSEvent) {
+        if choosingChords { return }
         if clickToPlay && !editing {
             let down = event.stage >= 1
             if down != pressed { pressed = down; click(down: down) }
@@ -543,6 +721,7 @@ final class KeyboardView: NSView {
     }
 
     func releaseAll() {
+        stopPreview()
         for f in fingers.values { for n in f.notes { midi.noteOff(n) } }
         fingers.removeAll()
         midi.bend(8192)
@@ -573,6 +752,19 @@ final class KeyboardView: NSView {
             return
         }
         if event.isARepeat { return }
+        if choosingChords {                     // only Return, C, Delete and octave work here
+            if [36, 76].contains(Int(event.keyCode)) || event.charactersIgnoringModifiers?.lowercased() == "c" {
+                finishChoosing()
+            } else if event.keyCode == 51 {
+                press(.keyDefault)
+            } else if event.charactersIgnoringModifiers?.lowercased() == "z" {
+                stopPreview(); baseNote = max(24, baseNote - 12)
+            } else if event.charactersIgnoringModifiers?.lowercased() == "x" {
+                stopPreview(); baseNote = min(96, baseNote + 12)
+            }
+            needsDisplay = true
+            return
+        }
         switch event.charactersIgnoringModifiers?.lowercased() {
         case " ": sustaining = true; midi.sustain(true)
         case "v": curve = (curve + 1) % curves.count
@@ -580,6 +772,13 @@ final class KeyboardView: NSView {
         case "r": if followGarageBand { toggleFollow() }; releaseAll(); root = (root + 1) % 12
         case "l": releaseAll(); editing = false; drag = nil; layoutIndex = (layoutIndex + 1) % layoutNames.count
         case "g": toggleFollow()
+        case "c":
+            releaseAll()
+            if editing { saveCustom(); editing = false; drag = nil; selected = nil }
+            layoutIndex = 2
+            choosingChords = true
+            pickingPad = nil
+            touching = []
         case "p":
             releaseAll()
             aimMode.toggle()
@@ -658,7 +857,8 @@ final class KeyboardView: NSView {
         NSBezierPath(roundedRect: pad, xRadius: corner, yRadius: corner).addClip()
         NSColor.darkGray.setFill()
         pad.fill()
-        for (i, z) in all.enumerated() {
+        if choosingChords { drawChordButtons(in: pad, scaleUp: scaleUp) }
+        for (i, z) in all.enumerated() where !choosingChords {
             let rect = NSRect(x: pad.minX + CGFloat(z.x) * pad.width, y: pad.minY + CGFloat(z.y) * pad.height,
                               width: CGFloat(z.w) * pad.width, height: CGFloat(z.h) * pad.height)
             var fill = z.dark ? black : white
@@ -674,7 +874,7 @@ final class KeyboardView: NSView {
             let n = notes(for: z)[0]
             var label = noteNames[(n + 120) % 12]
             if z.chord.isEmpty { label += z.dark ? "" : "\(n / 12 - 1)" }
-            else if z.chord.first == 3 { label += z.chord.last == 6 ? "dim" : "m" }
+            else { label += chordTypes.first { $0.intervals == z.chord }?.suffix ?? "" }
             let locked = z.chord.isEmpty && n != baseNote + z.semitone
             text(label, at: NSPoint(x: rect.minX + 8, y: rect.minY + (z.dark ? 8 : 20)),
                  color: locked ? .gray : (z.dark ? .white : .black), size: (z.dark ? 13 : 20) * scaleUp)
@@ -727,8 +927,13 @@ final class KeyboardView: NSView {
         info += "   Space sustain\(sustaining ? " ON" : "")"
         info += "   M mod: \(modulationOn ? "on" : "off")"
         text(info, at: NSPoint(x: 10, y: bounds.maxY - 22), color: .white, size: 12)
-        var status = "\(lastHit)   L: \(layoutNames[layoutIndex])   F full screen   G/E/K   Esc quit   \(syncNote)"
+        var status = "\(lastHit)   L: \(layoutNames[layoutIndex])   F full screen   C chords   G/E/K   Esc quit   \(syncNote)"
         if editing { status = "EDIT: drag zone, top-right corner resizes. N new, Delete, Up/Down note, E done" }
+        if choosingChords {
+            status = pickingPad == nil
+                ? "CHORDS: tap a pad to change it. Tap Done or press Return to play"
+                : "Pad \(pickingPad! + 1): tap a note and a chord type, then OK"
+        }
         if calibrating {
             status = softSamples.count < 5
                 ? "Tap SOFTLY: \(softSamples.count)/5"
@@ -743,6 +948,57 @@ final class KeyboardView: NSView {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var window: NSWindow!
     var view: KeyboardView!
+
+    // MARK: Updates
+    // Asks GitHub for the newest release, at most once a day unless the user asks.
+    private let latestRelease = URL(string: "https://api.github.com/repos/PraveenRamR/MacBoard/releases/latest")!
+    private let releasePage = URL(string: "https://github.com/PraveenRamR/MacBoard/releases/latest")!
+
+    @objc func checkForUpdates(_ sender: Any?) { checkForUpdates(askedByUser: true) }
+
+    private func checkForUpdates(askedByUser: Bool) {
+        let now = Date().timeIntervalSince1970
+        if !askedByUser && now - UserDefaults.standard.double(forKey: "lastUpdateCheck") < 86_400 { return }
+        guard let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String else { return }
+
+        var request = URLRequest(url: latestRelease, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        URLSession.shared.dataTask(with: request) { data, _, _ in
+            let json = data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+            let tag = json?["tag_name"] as? String
+            DispatchQueue.main.async {
+                guard let tag = tag else {
+                    if askedByUser { _ = self.alert("Could not check for updates", "Check your internet connection and try again.", ["OK"]) }
+                    return
+                }
+                UserDefaults.standard.set(now, forKey: "lastUpdateCheck")
+                let latest = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+                if latest.compare(current, options: .numeric) == .orderedDescending {
+                    let answer = self.alert("MacBoard \(latest) is available",
+                                            "You have version \(current). Download the new one, quit MacBoard and drag it into Applications.",
+                                            ["Download", "Later"])
+                    if answer == .alertFirstButtonReturn { NSWorkspace.shared.open(self.releasePage) }
+                } else if askedByUser {
+                    _ = self.alert("MacBoard is up to date", "Version \(current) is the newest one.", ["OK"])
+                }
+            }
+        }.resume()
+    }
+
+    // Shows an alert with the pointer free and the trackpad not playing.
+    private func alert(_ title: String, _ text: String, _ buttons: [String]) -> NSApplication.ModalResponse {
+        view.releaseAll()
+        view.unlockCursor()
+        view.paused = true
+        let box = NSAlert()
+        box.messageText = title
+        box.informativeText = text
+        for button in buttons { box.addButton(withTitle: button) }
+        let answer = box.runModal()
+        view.paused = false
+        if NSApp.isActive { view.lockCursor() }
+        return answer
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Read the trackpad first, so that the window can take its proportions.
@@ -761,6 +1017,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.collectionBehavior = [.fullScreenPrimary]
         NSApp.activate(ignoringOtherApps: true)
         view.lockCursor()
+        checkForUpdates(askedByUser: false)
     }
 
     func applicationDidBecomeActive(_ notification: Notification) { view?.lockCursor() }
@@ -778,6 +1035,9 @@ app.setActivationPolicy(.regular)
 let menuBar = NSMenu()
 let appItem = NSMenuItem()
 let appMenu = NSMenu()
+appMenu.addItem(withTitle: "Check for Updates\u{2026}",
+                action: #selector(AppDelegate.checkForUpdates(_:)), keyEquivalent: "u")
+appMenu.addItem(NSMenuItem.separator())
 appMenu.addItem(withTitle: "Quit MacBoard",
                 action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 appItem.submenu = appMenu

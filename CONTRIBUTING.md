@@ -36,6 +36,6 @@ The app is a single file, `MacBoard.swift`.
 
 - Follow the style of the surrounding code.
 - Avoid new dependencies.
-- No network connections, analytics or tracking.
+- No analytics or tracking. The only network request is the update check.
 
 By contributing, you agree that your work is released under the [MIT License](LICENSE).

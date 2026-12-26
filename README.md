@@ -51,6 +51,7 @@
 | 🖥️ | **Full screen** (<kbd>F</kbd>) | The keyboard fills your display. *New, little tested* |
 | 〰️ | **Pitch bend** | Slide one finger sideways |
 | 🎹 | **Sustain and octaves** | <kbd>Space</kbd> to sustain, <kbd>Z</kbd> / <kbd>X</kbd> to shift octave |
+| ↕️ | **Transpose** | <kbd>+</kbd> / <kbd>-</kbd> move everything by semitones, to match a singer |
 | 🔒 | **Scale lock** | With a choice of root note |
 | 🧩 | **Layouts** | One row, two rows, chord pads, or your own custom layout |
 | 🌊 | **Vibrato / modulation** | Press down hard |
@@ -151,6 +152,7 @@ Notes play only while MacBoard is in front.
 | Slide one finger sideways | Pitch bend (single notes only) |
 | <kbd>Space</kbd> (hold) | Sustain |
 | <kbd>Z</kbd> / <kbd>X</kbd> | Octave down / up |
+| <kbd>+</kbd> / <kbd>-</kbd> | Transpose up or down a semitone (up to 12); <kbd>0</kbd> resets |
 | <kbd>K</kbd> | Calibrate tap strength |
 | <kbd>V</kbd> | Velocity curve: soft, linear, hard |
 | <kbd>S</kbd> | Scale lock: off, major, minor, major pentatonic, minor pentatonic |
@@ -163,6 +165,7 @@ Notes play only while MacBoard is in front.
 | <kbd>G</kbd> | Follow the GarageBand project key (major or minor) |
 | <kbd>D</kbd> | Save a troubleshooting file for key sync |
 | <kbd>M</kbd> | Vibrato/modulation when you press down hard: on/off |
+| <kbd>Cmd</kbd>+<kbd>U</kbd> | Check for a newer version |
 | <kbd>Esc</kbd> or <kbd>Cmd</kbd>+<kbd>Q</kbd> | Quit |
 
 ### Two ways to play

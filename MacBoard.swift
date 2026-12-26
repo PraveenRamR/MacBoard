@@ -1,7 +1,7 @@
 // MacBoard v4: play the MacBook trackpad as a velocity-sensitive MIDI keyboard.
 // Build:  swiftc MacBoard.swift -o MacBoard
 // Run:    ./MacBoard
-// Keys:   Z / X = octave, K = calibrate, V = velocity curve, S = scale, R = scale root,
+// Keys:   Z / X = octave, + / - = transpose (0 = reset), K = calibrate, V = velocity curve, S = scale, R = scale root,
 //         Space (hold) = sustain, M = press-to-modulate, Esc = quit
 //         L = layout, G = follow GarageBand key, D = save GarageBand debug dump
 //         E = edit custom layout (N = new zone, Delete = remove, Up/Down = change note)
@@ -36,8 +36,11 @@ final class MIDIOut {
         }
     }
 
-    func noteOn(_ n: Int, _ velocity: Int) { send(0x90, UInt8(n), UInt8(velocity)) }
-    func noteOff(_ n: Int) { send(0x80, UInt8(n), 0) }
+    var transpose = 0       // semitones added to every note; release all notes before changing it
+    private func pitch(_ n: Int) -> UInt8 { UInt8(max(0, min(127, n + transpose))) }
+
+    func noteOn(_ n: Int, _ velocity: Int) { send(0x90, pitch(n), UInt8(velocity)) }
+    func noteOff(_ n: Int) { send(0x80, pitch(n), 0) }
     func modWheel(_ v: Int) { send(0xB0, 1, UInt8(v)) }
     func sustain(_ on: Bool) { send(0xB0, 64, on ? 127 : 0) }
     func bend(_ v: Int) { send(0xE0, UInt8(v & 0x7F), UInt8(v >> 7)) }   // 8192 = centre
@@ -802,6 +805,9 @@ final class KeyboardView: NSView {
                                w: 0.125, h: 0.4, semitone: 0))
             selected = custom.count - 1
             saveCustom()
+        case "+", "=": releaseAll(); midi.transpose = min(12, midi.transpose + 1)
+        case "-", "_": releaseAll(); midi.transpose = max(-12, midi.transpose - 1)
+        case "0": releaseAll(); midi.transpose = 0
         case "z": releaseAll(); baseNote = max(24, baseNote - 12)
         case "x": releaseAll(); baseNote = min(96, baseNote + 12)
         case "k": calibrating = true; softSamples = []; hardSamples = []
@@ -922,7 +928,7 @@ final class KeyboardView: NSView {
         }
 
         let scaleText = scale == 0 ? "off" : "\(noteNames[root]) \(scales[scale].name)"
-        var info = "Octave \(octave)   P: \(aimMode ? "aim, then click" : "tap to play")"
+        var info = "Octave \(octave)   +/- Transpose \(midi.transpose > 0 ? "+" : "")\(midi.transpose)   P: \(aimMode ? "aim, then click" : "tap to play")"
         info += "   V: \(curves[curve].name)   S: \(scaleText)"
         info += "   Space sustain\(sustaining ? " ON" : "")"
         info += "   M mod: \(modulationOn ? "on" : "off")"

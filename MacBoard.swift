@@ -272,6 +272,7 @@ final class KeyboardView: NSView {
     var sustaining = false
     var layoutIndex = 0
     var followGarageBand = false
+    private var keyBeforeFollow: (root: Int, scale: Int)?   // restored when G is pressed again
     var syncTimer: Timer?
     var syncNote = ""
     var reading = false
@@ -298,7 +299,8 @@ final class KeyboardView: NSView {
         case 1: return pianoRow(y: 0, height: 0.5, offset: 0) + pianoRow(y: 0.5, height: 0.5, offset: 12)
         case 2:
             var pads = chordPads(root: root, minor: scales[scale].name.hasPrefix("minor"))
-            for (i, c) in padChords where pads.indices.contains(i) && chordTypes.indices.contains(c.type) {
+            // While following GarageBand, the pads play the key's own chords.
+            for (i, c) in padChords where !followGarageBand && pads.indices.contains(i) && chordTypes.indices.contains(c.type) {
                 pads[i].semitone = c.root
                 pads[i].chord = chordTypes[c.type].intervals
             }
@@ -618,7 +620,12 @@ final class KeyboardView: NSView {
         followGarageBand.toggle()
         syncTimer?.invalidate()
         syncNote = ""
-        guard followGarageBand else { return }
+        guard followGarageBand else {
+            if let key = keyBeforeFollow { root = key.root; scale = key.scale }
+            needsDisplay = true
+            return
+        }
+        keyBeforeFollow = (root, scale)
         let prompt = kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
         if !AXIsProcessTrustedWithOptions([prompt: true] as CFDictionary) {
             syncNote = "Allow MacBoard in Accessibility settings, then reopen"
@@ -774,9 +781,10 @@ final class KeyboardView: NSView {
         case "s": if followGarageBand { toggleFollow() }; releaseAll(); scale = (scale + 1) % scales.count
         case "r": if followGarageBand { toggleFollow() }; releaseAll(); root = (root + 1) % 12
         case "l": releaseAll(); editing = false; drag = nil; layoutIndex = (layoutIndex + 1) % layoutNames.count
-        case "g": toggleFollow()
+        case "g": releaseAll(); toggleFollow()
         case "c":
             releaseAll()
+            if followGarageBand { toggleFollow() }
             if editing { saveCustom(); editing = false; drag = nil; selected = nil }
             layoutIndex = 2
             choosingChords = true

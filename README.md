@@ -181,7 +181,7 @@ The window has the shape of your trackpad and shows where each finger is.
 
 - **One row:** one octave, C to C. Black keys are in the upper part.
 - **Two rows:** the top row is one octave higher than the bottom row.
-- **Chord pads:** each pad plays a chord from the chosen key, or one you choose with <kbd>C</kbd>: tap a pad, tap a note and a chord type, then **OK**. Chosen chords are saved and do not change with the key.
+- **Chord pads:** each pad plays a chord from the chosen key, or one you choose with <kbd>C</kbd>: tap a pad, tap a note and a chord type, then **OK**. Chosen chords are saved and do not change with the key. Press <kbd>G</kbd> to play the chords of the GarageBand key instead, and <kbd>G</kbd> again to get yours back.
 - **Custom:** your own zones.
 
 <details>

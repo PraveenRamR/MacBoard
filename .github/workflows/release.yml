@@ -44,7 +44,9 @@ jobs:
           cat > notes.md <<'NOTES'
           MacBoard is still an **early version**.
 
-          New in 0.2.1: **transpose**. Press <kbd>+</kbd> to move up a semitone, <kbd>-</kbd> to move down (up to 12 each way) and <kbd>0</kbd> to reset.
+          New in 0.2.2: with chord pads, <kbd>G</kbd> now switches to the chords of the GarageBand key; press it again to get your own chords back.
+
+          Since 0.2.1: **transpose**. Press <kbd>+</kbd> to move up a semitone, <kbd>-</kbd> to move down (up to 12 each way) and <kbd>0</kbd> to reset.
 
           Since 0.2.0: choose your own chords for the chord pads (<kbd>C</kbd>), and MacBoard tells you when an update is out.
 

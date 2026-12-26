@@ -316,6 +316,8 @@ final class KeyboardView: NSView {
         return [baseNote + snap(z.semitone, scale: scale, root: root)]
     }
     private var cursorLocked = false
+    private var pointerBeforeLock: CGPoint?        // where the mouse was before a finger landed
+    private var pendingUnlock: DispatchWorkItem?
 
     // Tap-strength calibration
     var softSize = UserDefaults.standard.object(forKey: "soft2") as? Double ?? 0.25
@@ -334,17 +336,31 @@ final class KeyboardView: NSView {
 
     var paused = false      // true while an alert is on screen
 
-    func lockCursor() {
+    private func lockCursor() {
         guard !paused, !cursorLocked, let window = window, let screen = NSScreen.screens.first else { return }
         let centre = CGPoint(x: window.frame.midX, y: screen.frame.height - window.frame.midY)
+        pointerBeforeLock = CGEvent(source: nil)?.location
         CGWarpMouseCursorPosition(centre)
         CGAssociateMouseAndMouseCursorPosition(0)
         NSCursor.hide()
         cursorLocked = true
     }
 
+    // The pointer is held only while fingers are on the built-in trackpad, so that
+    // an external or Bluetooth mouse works the rest of the time.
+    private func holdCursorWhileTouched() {
+        lockCursor()
+        pendingUnlock?.cancel()
+        let unlock = DispatchWorkItem { [weak self] in self?.unlockCursor() }
+        pendingUnlock = unlock
+        // The short wait keeps the click of a tap-to-click inside this window.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: unlock)
+    }
+
     func unlockCursor() {
+        pendingUnlock?.cancel()
         guard cursorLocked else { return }
+        if let point = pointerBeforeLock { CGWarpMouseCursorPosition(point) }
         CGAssociateMouseAndMouseCursorPosition(1)
         NSCursor.unhide()
         cursorLocked = false
@@ -353,6 +369,7 @@ final class KeyboardView: NSView {
     func handle(_ contacts: [Contact]) {
         // The raw data arrives even when another app is in front, so ignore it then.
         guard NSApp.isActive, !paused else { return }
+        if !contacts.isEmpty { holdCursorWhileTouched() }
 
         if editing { edit(contacts); return }
         if choosingChords { chooseChords(contacts); return }
@@ -1010,7 +1027,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for button in buttons { box.addButton(withTitle: button) }
         let answer = box.runModal()
         view.paused = false
-        if NSApp.isActive { view.lockCursor() }
         return answer
     }
 
@@ -1030,11 +1046,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !trackpadFound { print("Could not read the trackpad on this macOS version.") }
         window.collectionBehavior = [.fullScreenPrimary]
         NSApp.activate(ignoringOtherApps: true)
-        view.lockCursor()
         checkForUpdates(askedByUser: false)
     }
 
-    func applicationDidBecomeActive(_ notification: Notification) { view?.lockCursor() }
     func applicationWillResignActive(_ notification: Notification) { view?.releaseAll(); view?.unlockCursor() }
     func applicationWillTerminate(_ notification: Notification) { view?.releaseAll(); view?.unlockCursor() }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

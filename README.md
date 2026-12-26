@@ -72,7 +72,7 @@ What the code does:
 
 - 👆 Reads finger positions from the trackpad, using Apple's private `MultitouchSupport` framework.
 - 🎵 Sends notes to other apps through a virtual MIDI port.
-- 🖱️ Holds the mouse pointer still while MacBoard is the active app.
+- 🖱️ Holds the mouse pointer still while your fingers are on the trackpad and MacBoard is the active app.
 - 🔍 If you turn on key sync (<kbd>G</kbd>), reads the text in GarageBand's windows through the Accessibility permission.
 - 💾 Saves your calibration and custom layout on your Mac. If you press <kbd>D</kbd>, it writes `garageband-ax.txt` to your home folder.
 - 🔔 Asks GitHub once a day whether a newer version is out, and when you press <kbd>⌘</kbd> <kbd>U</kbd>. Nothing else goes over the network, and there is no tracking.
@@ -133,7 +133,7 @@ The script always builds for the Mac you run it on. It adds the other chip type 
 
 ![Press Cmd+Tab to switch from playing to using the mouse](images/mouse-or-play.svg)
 
-While MacBoard is in front, the pointer is hidden and locked, so **use the keyboard to leave**:
+While your fingers are on the trackpad, the pointer is hidden and locked. An external or Bluetooth mouse works normally whenever the trackpad is not being touched. With only the trackpad, **use the keyboard to leave**:
 
 | You want to | Do this |
 |---|---|

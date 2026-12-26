@@ -165,8 +165,11 @@ Notes play only while MacBoard is in front.
 | <kbd>G</kbd> | Follow the GarageBand project key (major or minor) |
 | <kbd>D</kbd> | Save a troubleshooting file for key sync |
 | <kbd>M</kbd> | Vibrato/modulation when you press down hard: on/off |
+| <kbd>Tab</kbd> | Use the trackpad as a mouse, for example for the menu bar; press again to play |
 | <kbd>Cmd</kbd>+<kbd>U</kbd> | Check for a newer version, and install it with one click |
 | <kbd>Esc</kbd> or <kbd>Cmd</kbd>+<kbd>Q</kbd> | Quit |
+
+Most controls are also in the menu bar (**MacBoard, Play, Chords, View, Help**). Layout, octave, transpose, scale, velocity curve and vibrato are remembered between launches.
 
 ### Two ways to play
 

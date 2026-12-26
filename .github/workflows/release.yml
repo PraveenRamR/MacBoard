@@ -44,7 +44,9 @@ jobs:
           cat > notes.md <<'NOTES'
           MacBoard is still an **early version**.
 
-          New in 0.3.0: one-click updates. From this version on, click **Update** and MacBoard installs the new version and reopens.
+          New in 0.3.1: a full menu bar, MacBoard remembers your settings, and <kbd>Tab</kbd> frees the trackpad to use as a mouse.
+
+          Since 0.3.0: one-click updates. From this version on, click **Update** and MacBoard installs the new version and reopens.
 
           Since 0.2.3: an external or Bluetooth mouse now works while MacBoard is open. Only the trackpad is held, and only while you touch it.
 

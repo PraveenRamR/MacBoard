@@ -332,10 +332,94 @@ final class KeyboardView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         pressureConfiguration = NSPressureConfiguration(pressureBehavior: .primaryGeneric)
+        restoreSettings()
     }
     required init?(coder: NSCoder) { fatalError("not used") }
 
     var paused = false      // true while an alert is on screen
+    var mouseMode = false   // Tab: the trackpad moves the pointer instead of playing
+
+    // Layout, sound and scale are kept between launches.
+    func saveSettings() {
+        let d = UserDefaults.standard
+        var keptRoot = root, keptScale = scale
+        if followGarageBand, let before = keyBeforeFollow { keptRoot = before.root; keptScale = before.scale }
+        d.set(layoutIndex, forKey: "set.layout")
+        d.set(baseNote, forKey: "set.base")
+        d.set(midi.transpose, forKey: "set.transpose")
+        d.set(keptRoot, forKey: "set.root")
+        d.set(keptScale, forKey: "set.scale")
+        d.set(curve, forKey: "set.curve")
+        d.set(modulationOn, forKey: "set.mod")
+    }
+
+    private func restoreSettings() {
+        let d = UserDefaults.standard
+        func saved(_ name: String, _ range: ClosedRange<Int>, _ fallback: Int) -> Int {
+            guard let value = d.object(forKey: name) as? Int, range.contains(value) else { return fallback }
+            return value
+        }
+        layoutIndex = saved("set.layout", 0...(layoutNames.count - 1), layoutIndex)
+        if layoutIndex == 3 && custom.isEmpty { layoutIndex = 0 }
+        baseNote = saved("set.base", 24...96, baseNote)
+        midi.transpose = saved("set.transpose", -12...12, 0)
+        root = saved("set.root", 0...11, root)
+        scale = saved("set.scale", 0...(scales.count - 1), scale)
+        curve = saved("set.curve", 0...(curves.count - 1), curve)
+        modulationOn = d.bool(forKey: "set.mod")
+    }
+
+    func toggleMouseMode() {
+        releaseAll()
+        unlockCursor()
+        mouseMode.toggle()
+        needsDisplay = true
+    }
+
+    // MARK: Menu bar
+
+    // A menu item that does the same as a key.
+    func command(_ key: String) {
+        if choosingChords {
+            finishChoosing()
+            if key == "c" { needsDisplay = true; return }
+        }
+        handleKey(key)
+    }
+
+    // A menu item that picks one value directly.
+    func choose(_ setting: String, _ value: Int) {
+        if choosingChords { finishChoosing() }
+        releaseAll()
+        switch setting {
+        case "layout":
+            if editing { saveCustom(); editing = false; drag = nil; selected = nil }
+            layoutIndex = value
+        case "root": if followGarageBand { toggleFollow() }; root = value
+        case "scale": if followGarageBand { toggleFollow() }; scale = value
+        case "curve": curve = value
+        default: break
+        }
+        needsDisplay = true
+    }
+
+    func isChosen(_ setting: String, _ value: Int) -> Bool {
+        switch setting {
+        case "layout": return layoutIndex == value
+        case "root": return root == value
+        case "scale": return scale == value
+        case "curve": return curve == value
+        default: return false
+        }
+    }
+
+    func resetChords() {
+        if choosingChords { finishChoosing() }
+        releaseAll()
+        padChords = [:]
+        UserDefaults.standard.removeObject(forKey: "padChords")
+        needsDisplay = true
+    }
 
     private func lockCursor() {
         guard !paused, !cursorLocked, let window = window, let screen = NSScreen.screens.first else { return }
@@ -369,7 +453,7 @@ final class KeyboardView: NSView {
 
     func handle(_ contacts: [Contact]) {
         // The raw data arrives even when another app is in front, so ignore it then.
-        guard NSApp.isActive, !paused else { return }
+        guard NSApp.isActive, !paused, !mouseMode else { return }
         if !contacts.isEmpty { holdCursorWhileTouched() }
 
         if editing { edit(contacts); return }
@@ -737,7 +821,7 @@ final class KeyboardView: NSView {
     }
 
     override func pressureChange(with event: NSEvent) {
-        if choosingChords { return }
+        if choosingChords || mouseMode { return }
         if clickToPlay && !editing {
             let down = event.stage >= 1
             if down != pressed { pressed = down; click(down: down) }
@@ -770,6 +854,7 @@ final class KeyboardView: NSView {
 
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 53 { NSApp.terminate(nil); return }   // Esc
+        if event.keyCode == 48 { if !event.isARepeat { toggleMouseMode() }; return }   // Tab
         if editing && [51, 125, 126].contains(Int(event.keyCode)) {
             if let i = selected, custom.indices.contains(i) {
                 if event.keyCode == 51 { custom.remove(at: i); selected = nil; drag = nil }
@@ -793,7 +878,11 @@ final class KeyboardView: NSView {
             needsDisplay = true
             return
         }
-        switch event.charactersIgnoringModifiers?.lowercased() {
+        if let key = event.charactersIgnoringModifiers?.lowercased() { handleKey(key) }
+    }
+
+    private func handleKey(_ key: String) {
+        switch key {
         case " ": sustaining = true; midi.sustain(true)
         case "v": curve = (curve + 1) % curves.count
         case "s": if followGarageBand { toggleFollow() }; releaseAll(); scale = (scale + 1) % scales.count
@@ -959,7 +1048,7 @@ final class KeyboardView: NSView {
         info += "   Space sustain\(sustaining ? " ON" : "")"
         info += "   M mod: \(modulationOn ? "on" : "off")"
         text(info, at: NSPoint(x: 10, y: bounds.maxY - 22), color: .white, size: 12)
-        var status = "\(lastHit)   L: \(layoutNames[layoutIndex])   F full screen   C chords   G/E/K   Esc quit   \(syncNote)"
+        var status = "\(lastHit)   L: \(layoutNames[layoutIndex])   F full screen   C chords   G/E/K   Tab mouse   Esc quit   \(syncNote)"
         if editing { status = "EDIT: drag zone, top-right corner resizes. N new, Delete, Up/Down note, E done" }
         if choosingChords {
             status = pickingPad == nil
@@ -971,15 +1060,141 @@ final class KeyboardView: NSView {
                 ? "Tap SOFTLY: \(softSamples.count)/5"
                 : "Tap HARD: \(hardSamples.count)/5"
         }
+        if mouseMode { status = "MOUSE MODE: use the menus, then press Tab to play again" }
         text(status, at: NSPoint(x: 10, y: 8), color: .white, size: 12)
     }
 }
 
 // MARK: - App
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var window: NSWindow!
     var view: KeyboardView!
+
+    // MARK: Menus
+
+    func buildMenus() -> NSMenu {
+        let bar = NSMenu()
+        func menu(_ title: String) -> NSMenu {
+            let item = NSMenuItem()
+            let sub = NSMenu(title: title)
+            item.submenu = sub
+            bar.addItem(item)
+            return sub
+        }
+        @discardableResult
+        func add(_ menu: NSMenu, _ title: String, _ action: Selector, _ value: String? = nil, key: String = "") -> NSMenuItem {
+            let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+            item.target = self
+            item.representedObject = value
+            return item
+        }
+        func choices(_ menu: NSMenu, _ title: String, _ setting: String, _ names: [String]) {
+            let item = menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
+            let sub = NSMenu(title: title)
+            for (i, name) in names.enumerated() { add(sub, name, #selector(chooseValue(_:)), "\(setting) \(i)") }
+            item.submenu = sub
+        }
+        let key = #selector(menuKey(_:))
+
+        let main = menu("MacBoard")
+        add(main, "About MacBoard", #selector(showAbout(_:)))
+        add(main, "Check for Updates\u{2026}", #selector(checkForUpdates(_:)), key: "u")
+        main.addItem(NSMenuItem.separator())
+        let quit = main.addItem(withTitle: "Quit MacBoard", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quit.target = NSApp
+
+        // Plain keys are named in the titles: as menu shortcuts they would bypass the view.
+        let play = menu("Play")
+        choices(play, "Layout  (L)", "layout", ["One row", "Two rows", "Chord pads", "Custom"])
+        add(play, "Edit Custom Layout  (E)", key, "e")
+        play.addItem(NSMenuItem.separator())
+        choices(play, "Scale Lock  (S)", "scale", scales.map { $0.name.capitalized })
+        choices(play, "Root Note  (R)", "root", noteNames)
+        add(play, "Octave Up  (X)", key, "x")
+        add(play, "Octave Down  (Z)", key, "z")
+        add(play, "Transpose Up  (+)", key, "+")
+        add(play, "Transpose Down  (-)", key, "-")
+        add(play, "Reset Transpose  (0)", key, "0")
+        play.addItem(NSMenuItem.separator())
+        choices(play, "Velocity Curve  (V)", "curve", curves.map { $0.name.capitalized })
+        add(play, "Calibrate Tap Strength  (K)", key, "k")
+        add(play, "Vibrato on Hard Press  (M)", key, "m")
+        add(play, "Aim, Then Click  (P)", key, "p")
+
+        let chords = menu("Chords")
+        add(chords, "Choose My Chords  (C)", key, "c")
+        add(chords, "Reset to the Key's Chords\u{2026}", #selector(confirmResetChords(_:)))
+        chords.addItem(NSMenuItem.separator())
+        add(chords, "Follow GarageBand Key  (G)", key, "g")
+
+        let display = menu("View")
+        add(display, "Full Screen  (F)", key, "f")
+        add(display, "Use Trackpad as Mouse  (Tab)", #selector(menuMouseMode(_:)))
+
+        let help = menu("Help")
+        add(help, "User Guide", #selector(openGuide(_:)))
+        add(help, "Report a Problem", #selector(reportProblem(_:)))
+        help.addItem(NSMenuItem.separator())
+        add(help, "About the Developer", #selector(showDeveloper(_:)))
+        NSApp.helpMenu = help
+        return bar
+    }
+
+    private func setting(of item: NSMenuItem) -> (name: String, value: Int)? {
+        let parts = (item.representedObject as? String)?.split(separator: " ") ?? []
+        guard parts.count == 2, let value = Int(parts[1]) else { return nil }
+        return (String(parts[0]), value)
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        var on = false
+        if let s = setting(of: item) {
+            on = view.isChosen(s.name, s.value)
+        } else if let key = item.representedObject as? String {
+            on = (key == "g" && view.followGarageBand) || (key == "m" && view.modulationOn)
+                || (key == "p" && view.aimMode) || (key == "e" && view.editing) || (key == "c" && view.choosingChords)
+        } else if item.action == #selector(menuMouseMode(_:)) {
+            on = view.mouseMode
+        }
+        item.state = on ? .on : .off
+        return true
+    }
+
+    @objc func menuKey(_ item: NSMenuItem) {
+        if let key = item.representedObject as? String { view.command(key) }
+    }
+    @objc func chooseValue(_ item: NSMenuItem) {
+        if let s = setting(of: item) { view.choose(s.name, s.value) }
+    }
+    @objc func menuMouseMode(_ sender: Any?) { view.toggleMouseMode() }
+
+    @objc func confirmResetChords(_ sender: Any?) {
+        let answer = alert("Reset your chords?", "The eight pads go back to the chords of the key. Your own chords are removed.",
+                           ["Reset", "Cancel"])
+        if answer == .alertFirstButtonReturn { view.resetChords() }
+    }
+
+    @objc func openGuide(_ sender: Any?) { openPage("https://github.com/PraveenRamR/MacBoard#readme") }
+    @objc func reportProblem(_ sender: Any?) { openPage("https://github.com/PraveenRamR/MacBoard/issues/new") }
+
+    @objc func showAbout(_ sender: Any?) {
+        let credits = NSAttributedString(string: "Play your MacBook trackpad as a MIDI keyboard.\nMade by Praveen Ram Ramasubramani.",
+                                         attributes: [.font: NSFont.systemFont(ofSize: 11),
+                                                      .foregroundColor: NSColor.labelColor])
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+    }
+
+    @objc func showDeveloper(_ sender: Any?) {
+        let answer = alert("Praveen Ram Ramasubramani", "Developer of MacBoard.",
+                           ["GitHub", "X", "Close"])
+        if answer == .alertFirstButtonReturn { openPage("https://github.com/PraveenRamR") }
+        if answer == .alertSecondButtonReturn { openPage("https://x.com/praveenram08") }
+    }
+
+    private func openPage(_ address: String) {
+        if let url = URL(string: address) { NSWorkspace.shared.open(url) }
+    }
 
     // MARK: Updates
     // Asks GitHub for the newest release, at most once a day unless the user asks.
@@ -1159,8 +1374,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         checkForUpdates(askedByUser: false)
     }
 
-    func applicationWillResignActive(_ notification: Notification) { view?.releaseAll(); view?.unlockCursor() }
-    func applicationWillTerminate(_ notification: Notification) { view?.releaseAll(); view?.unlockCursor() }
+    func applicationWillResignActive(_ notification: Notification) {
+        view?.mouseMode = false
+        view?.saveSettings()
+        view?.releaseAll()
+        view?.unlockCursor()
+        view?.needsDisplay = true
+    }
+    func applicationWillTerminate(_ notification: Notification) {
+        view?.saveSettings()
+        view?.releaseAll()
+        view?.unlockCursor()
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
@@ -1169,16 +1394,5 @@ let delegate = AppDelegate()
 app.delegate = delegate
 app.setActivationPolicy(.regular)
 
-// A minimal app menu so that Cmd+Q works.
-let menuBar = NSMenu()
-let appItem = NSMenuItem()
-let appMenu = NSMenu()
-appMenu.addItem(withTitle: "Check for Updates\u{2026}",
-                action: #selector(AppDelegate.checkForUpdates(_:)), keyEquivalent: "u")
-appMenu.addItem(NSMenuItem.separator())
-appMenu.addItem(withTitle: "Quit MacBoard",
-                action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-appItem.submenu = appMenu
-menuBar.addItem(appItem)
-app.mainMenu = menuBar
+app.mainMenu = delegate.buildMenus()
 app.run()

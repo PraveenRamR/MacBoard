@@ -25,7 +25,7 @@ This is a spare-time project maintained by one person. I aim to reply within 7 d
 | Accessibility permission (only if you use key sync) | To read the project key from GarageBand's windows |
 | Local files | Saves calibration and layout; `D` writes `garageband-ax.txt` to your home folder |
 
-The only network request the code makes is to GitHub's public API, to check for a newer release.
+The only network request the code makes is to GitHub's public API, to check for a newer release. If you click **Update**, it downloads that release from GitHub and installs it only if it is signed with the same certificate as the copy you are running.
 
 ## Things to know
 

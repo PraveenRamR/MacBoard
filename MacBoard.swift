@@ -11,6 +11,7 @@
 import AppKit
 import CoreMIDI
 import ApplicationServices
+import Security
 
 // MARK: - MIDI output
 
@@ -1005,15 +1006,124 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 UserDefaults.standard.set(now, forKey: "lastUpdateCheck")
                 let latest = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
                 if latest.compare(current, options: .numeric) == .orderedDescending {
-                    let answer = self.alert("MacBoard \(latest) is available",
-                                            "You have version \(current). Download the new one, quit MacBoard and drag it into Applications.",
-                                            ["Download", "Later"])
-                    if answer == .alertFirstButtonReturn { NSWorkspace.shared.open(self.releasePage) }
+                    let assets = json?["assets"] as? [[String: Any]] ?? []
+                    let link = assets.first { $0["name"] as? String == "MacBoard.dmg" }?["browser_download_url"] as? String
+                    let dmg = link.flatMap(URL.init(string:))
+                    if let dmg = dmg, dmg.scheme == "https", dmg.host == "github.com", self.canReplaceItself {
+                        let answer = self.alert("MacBoard \(latest) is available",
+                                                "You have version \(current). MacBoard can download it, install it and reopen.",
+                                                ["Update", "Later"])
+                        if answer == .alertFirstButtonReturn { self.install(dmg, newerThan: current) }
+                    } else {
+                        let answer = self.alert("MacBoard \(latest) is available",
+                                                "You have version \(current). Download the new one, quit MacBoard and drag it into Applications.",
+                                                ["Download", "Later"])
+                        if answer == .alertFirstButtonReturn { NSWorkspace.shared.open(self.releasePage) }
+                    }
                 } else if askedByUser {
                     _ = self.alert("MacBoard is up to date", "Version \(current) is the newest one.", ["OK"])
                 }
             }
         }.resume()
+    }
+
+    // MARK: Installing an update
+
+    private var updating = false
+
+    // False when run from the disk image, from a temporary copy made by macOS,
+    // or from a folder this user cannot write to.
+    private var canReplaceItself: Bool {
+        let app = Bundle.main.bundlePath
+        return app.hasSuffix(".app") && !app.hasPrefix("/Volumes/") && !app.contains("/AppTranslocation/")
+            && FileManager.default.isWritableFile(atPath: (app as NSString).deletingLastPathComponent)
+    }
+
+    private struct UpdateError: LocalizedError { let errorDescription: String? }
+
+    private func install(_ dmg: URL, newerThan current: String) {
+        if updating { return }
+        updating = true
+        window.title = "MacBoard: downloading the update\u{2026}"
+        URLSession.shared.downloadTask(with: dmg) { file, response, error in
+            do {
+                guard let file = file, (response as? HTTPURLResponse)?.statusCode == 200 else {
+                    throw UpdateError(errorDescription: error?.localizedDescription ?? "The download failed.")
+                }
+                try self.replaceApp(with: file, newerThan: current)
+                DispatchQueue.main.async { self.relaunch() }
+            } catch {
+                DispatchQueue.main.async {
+                    self.updating = false
+                    self.window.title = "MacBoard"
+                    let answer = self.alert("The update could not be installed", error.localizedDescription,
+                                            ["Open download page", "Cancel"])
+                    if answer == .alertFirstButtonReturn { NSWorkspace.shared.open(self.releasePage) }
+                }
+            }
+        }.resume()
+    }
+
+    private func replaceApp(with dmg: URL, newerThan current: String) throws {
+        let files = FileManager.default
+        let installed = Bundle.main.bundleURL
+        // A working folder on the same disk as the app, so that the swap is a single step.
+        let work = try files.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                 appropriateFor: installed, create: true)
+        let mount = work.appendingPathComponent("disk")
+        try files.createDirectory(at: mount, withIntermediateDirectories: true)
+        try run("/usr/bin/hdiutil", ["attach", dmg.path, "-nobrowse", "-readonly", "-mountpoint", mount.path])
+        defer {
+            try? run("/usr/bin/hdiutil", ["detach", mount.path, "-force"])
+            try? files.removeItem(at: work)
+        }
+        let staged = work.appendingPathComponent("MacBoard.app")
+        try run("/usr/bin/ditto", [mount.appendingPathComponent("MacBoard.app").path, staged.path])
+        try checkSignature(of: staged)
+        let version = Bundle(url: staged)?.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        guard version.compare(current, options: .numeric) == .orderedDescending else {
+            throw UpdateError(errorDescription: "The downloaded app is not newer than this one.")
+        }
+        _ = try files.replaceItemAt(installed, withItemAt: staged)
+    }
+
+    // The new app must be intact and satisfy this app's own signing requirement:
+    // the same identifier, signed with the same certificate.
+    private func checkSignature(of app: URL) throws {
+        var me: SecCode?
+        var myFiles: SecStaticCode?
+        var requirement: SecRequirement?
+        var new: SecStaticCode?
+        let flags = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate)
+        guard SecCodeCopySelf([], &me) == errSecSuccess, let running = me,
+              SecCodeCopyStaticCode(running, [], &myFiles) == errSecSuccess, let mine = myFiles,
+              SecCodeCopyDesignatedRequirement(mine, [], &requirement) == errSecSuccess, let same = requirement,
+              SecStaticCodeCreateWithPath(app as CFURL, [], &new) == errSecSuccess, let candidate = new,
+              SecStaticCodeCheckValidity(candidate, flags, same) == errSecSuccess else {
+            throw UpdateError(errorDescription: "The download is not signed by MacBoard's certificate, so it was not installed.")
+        }
+    }
+
+    private func run(_ tool: String, _ arguments: [String]) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = arguments
+        process.standardOutput = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        if process.terminationStatus != 0 {
+            throw UpdateError(errorDescription: "\((tool as NSString).lastPathComponent) failed.")
+        }
+    }
+
+    // Waits for this copy to quit, then opens the new one.
+    private func relaunch() {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", "while kill -0 \"$0\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$1\"",
+                             String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
+        try? process.run()
+        NSApp.terminate(nil)
     }
 
     // Shows an alert with the pointer free and the trackpad not playing.

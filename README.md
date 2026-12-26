@@ -75,7 +75,7 @@ What the code does:
 - 🖱️ Holds the mouse pointer still while your fingers are on the trackpad and MacBoard is the active app.
 - 🔍 If you turn on key sync (<kbd>G</kbd>), reads the text in GarageBand's windows through the Accessibility permission.
 - 💾 Saves your calibration and custom layout on your Mac. If you press <kbd>D</kbd>, it writes `garageband-ax.txt` to your home folder.
-- 🔔 Asks GitHub once a day whether a newer version is out, and when you press <kbd>⌘</kbd> <kbd>U</kbd>. Nothing else goes over the network, and there is no tracking.
+- 🔔 Asks GitHub once a day whether a newer version is out, and when you press <kbd>⌘</kbd> <kbd>U</kbd>. If you click <b>Update</b>, it downloads the new version from GitHub. There is no tracking.
 
 > [!CAUTION]
 > Only download it from this repository.
@@ -165,7 +165,7 @@ Notes play only while MacBoard is in front.
 | <kbd>G</kbd> | Follow the GarageBand project key (major or minor) |
 | <kbd>D</kbd> | Save a troubleshooting file for key sync |
 | <kbd>M</kbd> | Vibrato/modulation when you press down hard: on/off |
-| <kbd>Cmd</kbd>+<kbd>U</kbd> | Check for a newer version |
+| <kbd>Cmd</kbd>+<kbd>U</kbd> | Check for a newer version, and install it with one click |
 | <kbd>Esc</kbd> or <kbd>Cmd</kbd>+<kbd>Q</kbd> | Quit |
 
 ### Two ways to play

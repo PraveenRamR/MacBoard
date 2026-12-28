@@ -1,0 +1,18 @@
+# Checks that every pull request still compiles. It has no access to secrets.
+name: Build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile MacBoard
+        run: swiftc -O -target arm64-apple-macos11.0 MacBoard.swift -o "$RUNNER_TEMP/MacBoard"

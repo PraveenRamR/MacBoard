@@ -32,6 +32,13 @@ The app is a single file, `MacBoard.swift`.
 4. Update the README if behaviour or controls change.
 5. Say in the pull request what you tested, and on which Mac.
 
+## Review and release
+
+- Anyone can fork the repository and open a pull request.
+- Each pull request is compiled automatically, then reviewed by the maintainer ([@PraveenRamR](https://github.com/PraveenRamR)).
+- Nothing is merged without the maintainer's approval.
+- Releases are made only by the maintainer, so a merged change reaches users in the next release.
+
 ## Guidelines
 
 - Follow the style of the surrounding code.
